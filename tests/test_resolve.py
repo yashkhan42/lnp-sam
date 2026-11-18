@@ -360,3 +360,29 @@ def test_synth_parents_off_is_v3():
     assert off.panel["role_counts"]["aggregate"] == 0
     assert off.panel == v3.panel
     pd.testing.assert_frame_equal(resolve.roles_table(off), resolve.roles_table(v3))
+
+
+def test_dim_outline_sam_is_unsure_of_is_background():
+    """v6 R-DIM: dim, SAM unsure and isolated -> background."""
+    rcfg = copy.deepcopy(CFG["resolve"])
+    rcfg["dim_unsure"] = {"enabled": True, "pl_max": 0.70, "pred_iou_max": 0.88, "ring_free_min": 0.70}
+    stats = {"content_area": 40000, "d_min": 4.0}
+    node = {"bg_candidate": False, "rho_in": 0.6, "eqdiam": 12.0, "circularity": 0.5, "ring_free_frac": 0.95,
+            "ring_rho": 0.0, "ring_std": 0.0, "contact": 0.0, "pl": 0.6, "area": 110, "edge_contrast": 0.5,
+            "quality": 0.85, "predicted_iou": 0.82}
+    assert resolve.root_rule(node, stats, rcfg) == ("background", "R-DIM")
+    assert resolve.root_rule(dict(node, predicted_iou=0.93), stats, rcfg) == ("particle", "R-PARTICLE")  # SAM sure
+    assert resolve.root_rule(dict(node, pl=0.9), stats, rcfg) == ("particle", "R-PARTICLE")              # not dim
+    assert resolve.root_rule(dict(node, ring_free_frac=0.3), stats, rcfg) == ("particle", "R-PARTICLE")  # in a pile
+    rcfg["dim_unsure"]["enabled"] = False
+    assert resolve.root_rule(node, stats, rcfg) == ("particle", "R-PARTICLE")                            # v5
+
+
+def test_dim_rule_re_roots_children():
+    """An R-DIM root is dropped like any background root: its children are typed again as roots."""
+    outer, inner = _disk((60, 60), 30), _disk((60, 60), 12)
+    cfg = _cfg(dim_unsure={"enabled": True, "pl_max": 10.0, "pred_iou_max": 0.99})   # every root is dim and unsure
+    result, ids = _panel([(outer, PARTICLE)], [outer, inner], cfg=cfg)
+    nodes = _by_id(result)
+    assert nodes[ids[0]]["rule_id"] == "R-DIM" and nodes[ids[0]]["role"] == "background"
+    assert nodes[ids[1]]["parent"] is None and nodes[ids[1]]["rule_id"].startswith("R-")   # typed as a root

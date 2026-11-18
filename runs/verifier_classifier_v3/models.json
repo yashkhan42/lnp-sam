@@ -1,0 +1,60 @@
+{
+ "classes": [
+  "particle",
+  "cluster",
+  "background"
+ ],
+ "class_weight": "balanced",
+ "gbt_params": {
+  "learning_rate": 0.05,
+  "max_iter": 300,
+  "max_leaf_nodes": 8,
+  "min_samples_leaf": 10,
+  "l2_regularization": 1.0,
+  "random_state": 0
+ },
+ "logreg_C": 0.01,
+ "decision": {
+  "cluster": "argmax of C",
+  "particle": "p_particle/(p_particle+p_background) >= 0.45, rules role not in ['gap', 'rejected']",
+  "background": "otherwise"
+ },
+ "measured_features": [
+  "sam_pred_iou",
+  "sam_stability",
+  "log_area_px",
+  "log_area_rel",
+  "log_area_frac",
+  "circularity",
+  "solidity",
+  "log_aspect",
+  "extent",
+  "thickness_rel",
+  "has_holes",
+  "hole_frac",
+  "touches_border",
+  "mean_in",
+  "std_in",
+  "p10_in",
+  "p90_in",
+  "mean_ring",
+  "std_ring",
+  "contrast",
+  "contrast_abs",
+  "contrast_snr",
+  "core_minus_rim",
+  "edge_mean",
+  "edge_strong_frac",
+  "edge_vs_ring",
+  "grad_in",
+  "step2_edge_contrast"
+ ],
+ "dino_columns": 1152,
+ "training_outlines": 709,
+ "training_counts": {
+  "background": 346,
+  "particle": 296,
+  "cluster": 67
+ },
+ "sklearn": "1.7.2"
+}

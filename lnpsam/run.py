@@ -22,7 +22,10 @@ Outputs under ``--out``:
   plus the run-level ``particles_all.csv`` and ``panels_all.csv``.
 - ``resolve/`` -- the review trace: every mask with its role and rule
   (``roles.csv``, ``nodes.parquet``), Step-4 statistics (``resolve.json``)
-  and the all-roles overlays.
+  and the all-roles overlays. With the verifier (``--verifier`` or
+  ``verifier.enabled``) also ``<panel_id>__verifier.parquet`` (each outline's
+  probabilities, the rules' role and the call) and ``<panel_id>__content_mask.png``
+  (so Steps 3-6 can be replayed without Step 1).
 - ``cleanup/`` and ``proposals/`` -- Steps 1-2.
 """
 
@@ -46,6 +49,7 @@ from . import measure as measure_mod
 from . import overlay as overlay_mod
 from . import proposals as proposals_mod
 from . import resolve as resolve_mod
+from . import verifier as verifier_mod
 
 # Steps deferred out of the MVP (spec 3, 9).
 _DEFERRED_STEPS = ("recover",)
@@ -162,8 +166,12 @@ def run_cleanup_stage(
     proposals_from=None,
     allow_stale_proposals=False,
     progress=None,
+    use_verifier=None,
 ):
     """Run Step 1, optionally followed by cached Step 2, then Steps 3, 4 and 6.
+
+    ``use_verifier`` (v5) turns the learned Step-4 verifier on or off; ``None``
+    follows ``verifier.enabled`` in the config.
 
     With ``proposals_from``, Step 2 validates existing nodes against the local
     Step-1 result (see :func:`select_proposal_nodes`) instead of running SAM.
@@ -217,6 +225,11 @@ def run_cleanup_stage(
             )
             mask_generator = proposals_mod.make_mask_generator(sam_model, cfg["sam"])
         return mask_generator
+
+    vcfg = cfg.get("verifier") or {}
+    if use_verifier is None:
+        use_verifier = bool(vcfg.get("enabled", False))
+    verifier = None  # loaded with the first panel that reaches Step 4
 
     resolve_dir = os.path.join(out_dir, "resolve")
     if run_step4:
@@ -370,6 +383,25 @@ def run_cleanup_stage(
                 resolved = resolve_mod.run_resolve(
                     graph_result, gray, result.content_mask, modality, result.nm_per_px, cfg
                 )
+                if use_verifier:
+                    if verifier is None:
+                        print(f"[lnpsam] Loading Step-4 verifier: {vcfg['models_v2']} + {vcfg['models_v3']}")
+                        verifier = verifier_mod.Verifier.from_config(vcfg)
+                    rules_roles = {n["node_id"]: n["role"] for n in resolved.nodes}
+                    reps, real = verifier_mod.verifier_inputs(graph_result)
+                    scores = verifier.score(reps, real, gray, result.content_box, modality, rules_roles)
+                    resolved = resolve_mod.run_resolve(
+                        graph_result, gray, result.content_mask, modality, result.nm_per_px, cfg,
+                        verdicts=dict(zip(scores["node_id"].astype(int), scores["v_call"])),
+                    )
+                    by_node = scores.set_index("node_id").to_dict(orient="index")
+                    for n in resolved.nodes:
+                        n.update(by_node.get(n["node_id"], {}))
+                    scores.to_parquet(os.path.join(resolve_dir, f"{panel_id}__verifier.parquet"), index=False)
+                    cv2.imwrite(os.path.join(resolve_dir, f"{panel_id}__content_mask.png"),
+                                result.content_mask.astype(np.uint8) * 255)
+                    calls = scores["v_call"].value_counts()
+                    print("    verifier: " + ", ".join(f"{c}={int(calls.get(c, 0))}" for c in verifier_mod.CALLS))
                 resolve_mod.roles_table(resolved).to_csv(
                     os.path.join(resolve_dir, f"{panel_id}__roles.csv"), index=False
                 )
@@ -469,6 +501,12 @@ def main(argv=None):
         action="store_true",
         help="Allow one mismatched Step-2 candidate under --proposals-from, with a warning",
     )
+    parser.add_argument(
+        "--verifier",
+        action="store_true",
+        default=None,
+        help="Use the learned Step-4 verifier (v5) even if verifier.enabled is false in the config",
+    )
     args = parser.parse_args(argv)
     if args.allow_stale_proposals and not args.proposals_from:
         parser.error("--allow-stale-proposals requires --proposals-from")
@@ -491,6 +529,7 @@ def main(argv=None):
             device=args.device,
             proposals_from=args.proposals_from,
             allow_stale_proposals=args.allow_stale_proposals,
+            use_verifier=args.verifier,
         )
     except proposals_mod.StaleProposalsError as exc:
         print(str(exc), file=sys.stderr)

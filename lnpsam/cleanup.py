@@ -576,6 +576,121 @@ def scale_text_candidates(ocr_boxes, conf_min):
     return candidates
 
 
+def bar_contrasts(gray, bar, min_contrast, gap=1, band=2):
+    """True when ``bar`` is a drawn line: the rows just above and below it differ from it.
+
+    A bright run that is part of a bright strip (e.g. the white background of an SEM
+    info bar) has rows of the same brightness above or below and is not a bar.
+    """
+    H = gray.shape[0]
+    x0, x1 = bar["x0"], bar["x1"]
+    inner = float(np.mean([gray[r, s:e].mean() for r, (s, e) in zip(bar["rows"], bar["spans"])]))
+    sides = []
+    top = bar["y0"] - gap
+    if top - band >= 0:
+        sides.append(float(gray[top - band:top, x0:x1].mean()))
+    bottom = bar["y1"] + gap
+    if bottom + band <= H:
+        sides.append(float(gray[bottom:bottom + band, x0:x1].mean()))
+    return bool(sides) and all(abs(inner - side) >= min_contrast for side in sides)
+
+
+def _thin_bars_near_labels(gray, cc, ocr_boxes):
+    """Bars of any thickness (>= 1 px) in the rows around each parseable scale label.
+
+    Drawn scale bars can be 1-2 px lines (e.g. Zeiss info bars), below the global
+    ``bar_min_thick`` that keeps particle-rim streaks out of the image area. Here
+    the search is limited to the label's own rows, so rim streaks elsewhere do not
+    enter. Coordinates are full-panel.
+
+    Drawn bars can also be thick blocks in small cropped panels (e.g. a 20 px white bar
+    under '800 nm' in a 292 px panel), above ``bar_max_thick_frac``. Near a label,
+    ``cal_label_bar_thick`` (x label height) raises the thickness cap and
+    ``cal_label_bar_min_aspect`` lowers the length/thickness floor; unset, the global
+    thresholds apply.
+    """
+    H, W = gray.shape
+    rel_thick = cc.get("cal_label_bar_thick")
+    min_aspect = cc.get("cal_label_bar_min_aspect")
+    found = []
+    for cand in scale_text_candidates(ocr_boxes, cc["ocr_conf_min"]):
+        if parse_scale_label(cand["text"]) is None:
+            continue
+        lx0, ly0, lx1, ly1 = cand["box"]
+        lh = max(1, ly1 - ly0)
+        y0, y1 = max(0, ly0 - 3 * lh - 2), min(H, ly1 + 3 * lh + 2)
+        if y1 - y0 < 3:
+            continue
+        max_thick = cc["bar_max_thick_frac"] * H
+        if rel_thick is not None:
+            max_thick = max(max_thick, rel_thick * lh)
+        local = dict(cc, bar_min_thick=1, bar_max_thick_frac=max_thick / (y1 - y0))
+        if min_aspect is not None:
+            local["bar_min_aspect"] = min(cc["bar_min_aspect"], min_aspect)
+        for bar in detect_bars(gray[y0:y1], local):
+            bar = dict(bar, y0=bar["y0"] + y0, y1=bar["y1"] + y0, rows=[r + y0 for r in bar["rows"]])
+            found.append(bar)
+    return found
+
+
+def calibration_bars(gray, cc, bars, ocr_boxes):
+    """Bars that calibration may pair with a scale label (v5 calibration amendment).
+
+    ``bar_edge_contrast``: keep only bars that contrast with the rows above and below
+    (drops bright background strips). ``cal_thin_bars``: add thin bars found in the
+    rows around scale labels. ``cal_bar_max_len_frac``: drop lines spanning at least
+    this fraction of the panel width (frame lines, e.g. the info-bar border). With none
+    set, this is ``bars`` (the original rule).
+    """
+    min_contrast = cc.get("bar_edge_contrast")
+    max_len = cc.get("cal_bar_max_len_frac")
+    candidates = list(bars)
+    if cc.get("cal_thin_bars", False):
+        seen = {(b["y0"], b["y1"], b["x0"], b["x1"], b["polarity"]) for b in candidates}
+        for bar in _thin_bars_near_labels(gray, cc, ocr_boxes):
+            key = (bar["y0"], bar["y1"], bar["x0"], bar["x1"], bar["polarity"])
+            if key not in seen:
+                seen.add(key)
+                candidates.append(bar)
+    if min_contrast is not None:
+        candidates = [b for b in candidates if bar_contrasts(gray, b, min_contrast)]
+    if max_len is not None:
+        candidates = [b for b in candidates if (b["x1"] - b["x0"]) < max_len * gray.shape[1]]
+    return candidates
+
+
+def databar_rows(gray, cc, cal_bar):
+    """Rows of an instrument data bar (v5): from its frame line to the panel edge, or ``None``.
+
+    SEM data bars (e.g. Zeiss) are a text band separated from the image by a full-width
+    frame line. When the calibration bar lies in the outer 40% of the panel and such a
+    line sits between it and the image, everything from the line outwards is furniture.
+    """
+    if cal_bar is None:
+        return None
+    H, W = gray.shape
+    bottom = cal_bar["y0"] >= 0.6 * H
+    if not bottom and cal_bar["y1"] > 0.4 * H:
+        return None
+    lines = []
+    for polarity, binary in (("bright", gray >= cc["bar_bright"]), ("dark", gray <= cc["bar_dark"])):
+        for r in range(H):
+            if bottom and not (0.6 * H <= r < cal_bar["y0"]):
+                continue
+            if not bottom and not (cal_bar["y1"] <= r < 0.4 * H):
+                continue
+            length, s, e = _longest_run(binary[r, :])
+            if length >= 0.9 * W:
+                above = gray[max(0, r - 3):max(0, r - 1), s:e]
+                below = gray[r + 2:r + 4, s:e]
+                inner = float(gray[r, s:e].mean())
+                if above.size and below.size and abs(inner - above.mean()) >= 0.25:
+                    lines.append(r)
+    if not lines:
+        return None
+    return (min(lines), H) if bottom else (0, max(lines) + 1)
+
+
 def calibrate(ocr_boxes, bars, cc, manifest_nm_per_px=None):
     """Spec 5.5: pair a scale label with a bar and derive ``nm_per_px``.
 
@@ -718,7 +833,7 @@ def run_cleanup(gray, rgb_u8, modality, cfg, reader=None, manifest_nm_per_px=Non
 
     # 5.5 Calibration (before bar exclusion: it names the bar to exclude).
     nm_per_px, cal_source, L_px, value_nm, scale_text, cal_bar, scale_box = calibrate(
-        ocr_boxes, bars, cc, manifest_nm_per_px
+        ocr_boxes, calibration_bars(gray, cc, bars, ocr_boxes), cc, manifest_nm_per_px
     )
     # Exclude the (possibly merged) scale-label box so the whole label is removed
     # even when EasyOCR split it into separate word boxes (some of which may fail
@@ -737,6 +852,11 @@ def run_cleanup(gray, rgb_u8, modality, cfg, reader=None, manifest_nm_per_px=Non
             exclude_bars.append(cal_bar)
     for bar in exclude_bars:
         _rasterize_bar(bar, exclusion, H, W, dilate=cc.get("bar_dilate_px", 5))
+    # v5: the whole instrument data bar is furniture, not only the parts text and bars cover.
+    if cc.get("exclude_databar", False):
+        rows = databar_rows(gray, cc, cal_bar)
+        if rows is not None:
+            exclusion[rows[0]:rows[1], :] = True
 
     # 5.4 Label boxes (original) + A2 OCR-anchored annotation boxes.
     label_boxes = detect_label_boxes(gray, cc, ocr_boxes)

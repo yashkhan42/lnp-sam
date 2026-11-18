@@ -20,6 +20,9 @@ chemrxiv-2023-k73qz-v2.pdf
 # Unpublished lab SEM data
 lab_generated_sem/
 data/manifest_lab_sem.csv
+data/manifest_lab_shapes.csv
+data/manifest_lab_sem_validation.csv
+data/excluded_panels.csv
 
 # Internal spec / planning docs
 *_SPEC*.md
@@ -30,3 +33,6 @@ data/manifest_lab_sem.csv
 # Personal TTU HPCC tooling (eRaider username, cluster paths)
 hpc/
 hpc_check.py
+runs.zip
+.tmp_stage/
+output/

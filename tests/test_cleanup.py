@@ -207,3 +207,91 @@ def test_scale_bar_and_text_calibration():
     assert res.scale_box is not None
     lx0, ly0, lx1, ly1 = res.scale_box
     assert res.exclusion[ly0:ly1, lx0:lx1].mean() > 0.5
+
+
+# --------------------------------------------------------------------------- #
+# v5 calibration amendment: thin scale bars in a white info bar (Zeiss layout)
+# --------------------------------------------------------------------------- #
+def _zeiss_panel():
+    """A Zeiss-style frame: image area, then a white info bar holding '200 nm' over a 2 px
+    black scale bar with end ticks (113 px), and more info-bar text further right."""
+    rng = np.random.default_rng(0)
+    gray = np.clip(0.45 + 0.05 * rng.standard_normal((768, 1024)), 0, 1).astype(np.float32)
+    gray[684:, :] = 1.0                       # white info bar
+    for x in range(23, 88, 8):                # '200 nm' glyph strokes
+        gray[684:698, x:x + 2] = 0.0
+    for x in range(452, 472, 6):              # 'EHT = ...' text further right
+        gray[688:732, x:x + 2] = 0.0
+    gray[675, :] = 0.0                        # 1 px frame line between image and info bar
+    gray[717:719, 21:134] = 0.0               # the scale bar: 2 px thick, 113 px long
+    gray[705:732, 21:23] = 0.0                # end ticks
+    gray[705:732, 132:134] = 0.0
+    label = {"text": "200 nm", "text_norm": "200 nm", "conf": 0.95, "box": (23, 684, 89, 698),
+             "height": 14, "keep": True}
+    return gray, [label]
+
+
+def test_white_info_bar_strip_is_not_a_calibration_bar():
+    gray, boxes = _zeiss_panel()
+    # 5.3 misses the 2 px bar (bar_min_thick) and, on a real Zeiss frame, finds white strips of
+    # the info bar between text lines; this one is the strip right under the label (449 px).
+    strip = {"polarity": "bright", "y0": 698, "y1": 705, "x0": 3, "x1": 452, "x_center": 227.5, "L_px": 449.0,
+             "longest": 449, "rows": list(range(698, 705)), "spans": [(3, 452)] * 7}
+    bars = [b for b in cl.detect_bars(gray, CC) if b["polarity"] == "dark" and b["y1"] - b["y0"] >= 3] + [strip]
+    assert not any(b["y0"] <= 717 < b["y1"] for b in bars)              # the real bar is not among them
+    original = dict(CC)
+    for key in ("bar_edge_contrast", "cal_bar_max_len_frac"):
+        original.pop(key, None)
+    original["cal_thin_bars"] = False
+    old = cl.calibrate(boxes, cl.calibration_bars(gray, original, bars, boxes), original)
+    assert old[1] == "auto" and old[2] == 449                          # the original bug: 200 nm / 449 px
+    v5 = dict(CC, bar_edge_contrast=0.25, cal_thin_bars=True, cal_bar_max_len_frac=0.9)
+    nm, src, L, val, txt, bar, box = cl.calibrate(boxes, cl.calibration_bars(gray, v5, bars, boxes), v5)
+    assert src == "auto" and L == 113 and bar["polarity"] == "dark"
+    assert nm == pytest.approx(200 / 113)
+
+
+def test_contrast_check_keeps_a_classic_bright_bar():
+    gray = np.full((200, 300), 0.3, dtype=np.float32)
+    gray[180:184, 50:150] = 1.0
+    bar = cl.detect_bars(gray, CC)[0]
+    assert cl.bar_contrasts(gray, bar, 0.25)
+    label = {"text": "1 um", "text_norm": "1 um", "conf": 0.9, "box": (80, 165, 120, 177), "height": 12, "keep": True}
+    v5 = dict(CC, bar_edge_contrast=0.25, cal_thin_bars=True)
+    nm, src, L, *_ = cl.calibrate([label], cl.calibration_bars(gray, v5, [bar], [label]), v5)
+    assert src == "auto" and L == 100 and nm == pytest.approx(10.0)
+
+
+def test_data_bar_is_excluded_from_its_frame_line_down():
+    gray, boxes = _zeiss_panel()
+    v5 = dict(CC, bar_edge_contrast=0.25, cal_thin_bars=True, cal_bar_max_len_frac=0.9)
+    bar = cl.calibrate(boxes, cl.calibration_bars(gray, v5, cl.detect_bars(gray, CC), boxes), v5)[5]
+    assert cl.databar_rows(gray, v5, bar) == (675, 768)
+    no_line = gray.copy()
+    no_line[675, :] = no_line[674, :]                       # no frame line: the white band itself starts it
+    assert cl.databar_rows(no_line, v5, bar) == (684, 768)
+    on_image = gray.copy()
+    on_image[675:, :] = gray[600:693, :]                      # bar drawn on the image, no data bar
+    on_image[717:719, 21:134] = 0.0
+    assert cl.databar_rows(on_image, v5, bar) is None
+    assert cl.databar_rows(gray, v5, None) is None
+
+
+def test_thick_bar_under_a_label_in_a_small_crop_is_found():
+    # A 292 px crop: '800 nm' over a 20 px thick, 117 px long white bar in a dark label box
+    # (xiong2017 panel01). 20 px is above bar_max_thick_frac (4% of 292) and 117/20 < bar_min_aspect.
+    gray = np.full((292, 613), 0.35, dtype=np.float32)
+    gray[215:, 0:135] = 0.03                         # dark label box down to the panel edge
+    for x in range(15, 116, 12):                     # '800 nm' glyph strokes
+        gray[227:249, x:x + 3] = 1.0
+    gray[259:279, 10:127] = 1.0                      # the bar
+    gray[124:136, 0:142] = 0.04                      # a dark strip inside a dark region (not a bar)
+    gray[100:124, 0:142] = 0.05
+    gray[136:160, 0:142] = 0.06
+    label = {"text": "800 nm", "text_norm": "800 nm", "conf": 0.95, "box": (15, 227, 116, 249), "height": 22, "keep": True}
+    v5 = {k: v for k, v in CC.items() if k not in ("cal_label_bar_thick", "cal_label_bar_min_aspect")}
+    v5.update(bar_edge_contrast=0.25, cal_thin_bars=True, cal_bar_max_len_frac=0.9)
+    assert cl.calibrate([label], cl.calibration_bars(gray, v5, cl.detect_bars(gray, CC), [label]), v5)[1] == "missing"
+    thick = dict(v5, cal_label_bar_thick=1.5, cal_label_bar_min_aspect=4)
+    nm, src, L, *_ = cl.calibrate([label], cl.calibration_bars(gray, thick, cl.detect_bars(gray, CC), [label]), thick)
+    assert src == "auto" and L == 117 and nm == pytest.approx(800 / 117)

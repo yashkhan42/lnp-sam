@@ -11,6 +11,7 @@ python-multipart==0.0.32
 numpy==2.4.6
 scipy==1.17.1
 scikit-image==0.26.0
+scikit-learn==1.7.2
 opencv-python-headless==5.0.0.93
 pandas==3.0.6
 pyarrow==25.0.1

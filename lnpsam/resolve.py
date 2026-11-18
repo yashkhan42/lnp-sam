@@ -64,6 +64,35 @@ v4 amendment (switch ``synth_parents``; false restores v3 exactly):
   ``rejected`` (``R-SYNTH-DROP``, children re-rooted). A hole that already lies
   inside another mask (7.3) is not inserted. Virtual outlines are not
   observations, so they never enter another node's ring or contact (8.2).
+
+v5 amendment (switch ``verifier.enabled``; off restores v4 exactly):
+- A learned verifier (:mod:`lnpsam.verifier`) gives every representative mask a
+  call: ``particle``, ``cluster`` or ``background``. Passed to :func:`run_resolve`
+  as ``verdicts``, it replaces the hand-set particle tests; the tree (Step 3),
+  the size floor (R-SPECK) and the hole and core rules (8.4) stay.
+- Roots: ``background`` -> ``background`` (V-BG, children re-rooted);
+  ``particle`` -> ``particle`` (V-PARTICLE); ``cluster`` -> ``aggregate``
+  (V-CLUSTER). The orphan, gap, bg_patch, large and reject rules are not used.
+- Group rules (8.4) count a child as particle-like when its call is
+  ``particle``. Under a V-CLUSTER parent, C-SPLIT applies as usual; otherwise
+  every particle child becomes a member (no count or coverage minimum), and an
+  outline with no members stays an aggregate without members.
+- Per-child rules: cavity and core stay. A child the rules would drop (spot,
+  unresolved) but the verifier calls ``particle`` (at least ``d_min``, and less
+  than half its parent's area, so not the same object outlined twice) is a
+  particle (V-CHILD-PARTICLE); one it calls ``cluster`` is an aggregate
+  (V-CLUSTER). A C-STACKED particle the verifier calls ``background`` is
+  dropped as ``rejected`` (V-CHILD-BG); its children move up.
+
+v6 amendment (switch ``dim_unsure.enabled``; false restores v5 exactly):
+- R-DIM: a root that would be R-PARTICLE but is dim (``pl`` below
+  ``dim_unsure.pl_max``), that SAM itself was unsure of (predicted IoU below
+  ``dim_unsure.pred_iou_max``) and that sits on open ground (at least
+  ``dim_unsure.ring_free_min`` of its ring free of other masks) is
+  ``background``; its children are re-rooted. All three must hold. Aimed at faint
+  substrate bumps on lab SEM images; the isolation test spares shadowed particles
+  low in a dense pile, which are dim too. Tuned on the labelled outlines
+  (background reported as a particle is worse than a missed particle).
 """
 
 from __future__ import annotations
@@ -95,6 +124,12 @@ _SHELL_DILATE_PX = 1  # 8.4: rho_shell subtracts the children dilated by 1 px
 _RHO_EPS = 1e-3  # guard against mu_p == mu_bg (division by zero in rho)
 
 _CONTAINER_ROLES = ("particle", "aggregate")
+# v5 verifier rule ids.
+V_PARTICLE, V_BG, V_CLUSTER = "V-PARTICLE", "V-BG", "V-CLUSTER"
+V_CHILD_PARTICLE, V_CHILD_BG = "V-CHILD-PARTICLE", "V-CHILD-BG"
+# A child covering at least half its parent's area (diameter ratio >= sqrt(0.5)) is the same
+# object outlined twice, not a second particle: the verifier never promotes it.
+V_TWIN_R = math.sqrt(0.5)
 _DROPPED_ROOT_ROLES = ("background", "bg_patch", "speck", "gap", "rejected")
 _NESTING_ROLES = ("cavity", "core", "orphan")
 
@@ -506,12 +541,37 @@ def root_rule(n, stats, rcfg):
                 return "particle", "R-PARTICLE-LARGE"  # v3 D
             return "aggregate", "R-LARGE"
         if n["edge_contrast"] >= part["edge_min"] and n["quality"] >= part["quality_min"]:
+            if dim_and_unsure(n, rcfg):
+                return "background", "R-DIM"  # v6
             return "particle", "R-PARTICLE"
     return "rejected", "R-REJECT"
 
 
+def dim_and_unsure(n, rcfg):
+    """v6 R-DIM test: dim (``pl`` < ``pl_max``), SAM unsure (predicted IoU < ``pred_iou_max``)
+    and isolated (``ring_free_frac`` >= ``ring_free_min``, default 0: no isolation test)."""
+    rule = rcfg.get("dim_unsure") or {}
+    if not rule.get("enabled", False):
+        return False
+    return (n["pl"] < rule["pl_max"]
+            and n.get("predicted_iou", 1.0) < rule["pred_iou_max"]
+            and n.get("ring_free_frac", 1.0) >= rule.get("ring_free_min", 0.0))
+
+
+def verdict_root_rule(n, verdict, stats):
+    """v5 root table: the size floor, then the verifier's call. Returns (role, rule_id)."""
+    if n["eqdiam"] < stats["d_min"]:
+        return "speck", "R-SPECK"
+    if verdict == "particle":
+        return "particle", V_PARTICLE
+    if verdict == "cluster":
+        return "aggregate", V_CLUSTER
+    return "background", V_BG
+
+
 class _Resolver:
-    def __init__(self, reps, gray, stats, rcfg):
+    def __init__(self, reps, gray, stats, rcfg, verdicts=None):
+        self.verdicts = verdicts
         self.by_id = {n["node_id"]: n for n in reps}
         self.gray = gray
         self.stats = stats
@@ -535,7 +595,16 @@ class _Resolver:
         mu_bg, mu_p = self.stats["mu_bg"], self.stats["mu_p"]
         return float((pixels.mean() - mu_bg) / (mu_p - mu_bg)) if pixels.size else math.nan
 
+    def verdict(self, n):
+        """The verifier's call for ``n``, or ``None`` (verifier off, or a virtual node)."""
+        if self.verdicts is None:
+            return None
+        return self.verdicts.get(n["node_id"])
+
     def plike(self, n):
+        v = self.verdict(n)
+        if v is not None:
+            return v == "particle"
         return n["pl"] >= self.rcfg["rho_particle_min"]
 
     def set_role(self, n, role, rule_id):
@@ -551,7 +620,11 @@ class _Resolver:
             if n.get("virtual", False):
                 self.type_virtual(n)  # v4: skips 8.3
                 continue
-            role, rule_id = root_rule(n, self.stats, self.rcfg)
+            v = self.verdict(n)
+            if v is not None:
+                role, rule_id = verdict_root_rule(n, v, self.stats)
+            else:
+                role, rule_id = root_rule(n, self.stats, self.rcfg)
             if role == "orphan":
                 n["subtype"] = "cavity" if n["rho_in"] < self.rcfg["rho_particle_min"] else "core"
             self.set_role(n, role, rule_id)
@@ -610,11 +683,11 @@ class _Resolver:
         agg = self.rcfg["aggregate"]
         return len(members) >= agg["min_children"] and cov >= agg["coverage_min"]
 
-    def aggregate(self, p, children, members, rule_id):
+    def aggregate(self, p, children, members, rule_id, member_rule="C-AGG"):
         """C-AGG: ``p`` -> aggregate, its members -> particles. Returns the other children."""
         self.set_role(p, "aggregate", rule_id)
         for c in members:
-            self.set_role(c, "particle", "C-AGG")
+            self.set_role(c, "particle", member_rule)
             c["aggregate_id"] = p["node_id"]
         for c in members:
             self.type_children(c)
@@ -663,8 +736,12 @@ class _Resolver:
             return
 
         remaining = children
+        if p["rule_id"] == V_CLUSTER:
+            # v5: the verifier called p a cluster; every particle child is a member.
+            if members:
+                remaining = self.aggregate(p, children, members, V_CLUSTER, member_rule=V_CLUSTER)
         # C-AGG: many particle-like children covering enough of the parent.
-        if self.c_agg(members, cov):
+        elif self.c_agg(members, cov):
             remaining = self.aggregate(p, children, members, "C-AGG")
 
         self.type_each_child(p, remaining)
@@ -765,17 +842,20 @@ class _Resolver:
                 role, rule_id = self.child_rule(
                     p, c, c["node_id"] == dominant_id, rho_shell, cavity_id
                 )
+                role, rule_id = self.verdict_child(c, role, rule_id)
                 self.set_role(c, role, rule_id)
                 if role in ("cavity", "core"):
                     self.nested_spots(c, owner=p)
-                elif role == "particle":  # C-STACKED
+                elif role == "particle":  # C-STACKED or V-CHILD-PARTICLE
                     if p["role"] == "aggregate":
                         c["aggregate_id"] = pid
                     self.type_children(c)
-                else:  # spot or unresolved: dropped; its children move up to p
+                elif role == "aggregate":  # v5: a cluster inside p
+                    self.type_children(c)
+                else:  # spot, unresolved or rejected: dropped; its children move up to p
                     if role == "spot":
                         p["n_spots"] += 1
-                    else:
+                    elif role == "unresolved":
                         self.log.append(
                             f"C-UNRESOLVED node {c['node_id']} under {pid}: "
                             f"r={c['r']:.2f}, delta={c['delta']:.2f}, "
@@ -789,6 +869,24 @@ class _Resolver:
                     self.kids[c["node_id"]] = []
             pool.extend(moved)
             pending = moved
+
+    def verdict_child(self, c, role, rule_id):
+        """v5: the verifier's call can overrule a per-child rule that keeps or drops a mask.
+
+        Cavity and core are left alone: hollow and core detection stay with the rules.
+        """
+        v = self.verdict(c)
+        if v is None or role in ("cavity", "core"):
+            return role, rule_id
+        if role in ("spot", "unresolved"):
+            separate = c["eqdiam"] >= self.stats["d_min"] and c["r"] is not None and c["r"] < V_TWIN_R
+            if v == "particle" and separate:
+                return "particle", V_CHILD_PARTICLE
+            if v == "cluster" and separate:
+                return "aggregate", V_CLUSTER
+        elif role == "particle" and v == "background":
+            return "rejected", V_CHILD_BG
+        return role, rule_id
 
     def nested_spots(self, n, owner):
         """Children (and deeper descendants) of a cavity, core or orphan are spots."""
@@ -830,12 +928,14 @@ class _Resolver:
 # --------------------------------------------------------------------------- #
 # Entry point
 # --------------------------------------------------------------------------- #
-def run_resolve(graph_result, gray, content_mask, modality, nm_per_px, cfg):
+def run_resolve(graph_result, gray, content_mask, modality, nm_per_px, cfg, verdicts=None):
     """Resolve one panel (spec 8). Returns a :class:`ResolveResult`.
 
     ``gray`` and ``content_mask`` are full-panel arrays (``content_mask`` =
     content box minus the Step-1 exclusion, spec 5.6). ``nm_per_px`` is
     ``None``/NaN when uncalibrated; it only sets ``d_min`` (8.1 step 5).
+    ``verdicts`` (v5) maps representative node ids to the verifier's call
+    (``particle``, ``cluster`` or ``background``); ``None`` keeps the v4 rules.
     """
     rcfg = cfg["resolve"]
     adjacent_px = float(cfg["graph"]["adjacent_px"])
@@ -866,7 +966,7 @@ def run_resolve(graph_result, gray, content_mask, modality, nm_per_px, cfg):
     log = []
     if reps:
         node_values(reps, gray, content_mask, stats, rcfg, adjacent_px)
-        resolver = _Resolver(reps, gray, stats, rcfg)
+        resolver = _Resolver(reps, gray, stats, rcfg, verdicts=verdicts)
         resolver.run()
         resolver.finish()
         log = resolver.log
@@ -875,6 +975,7 @@ def run_resolve(graph_result, gray, content_mask, modality, nm_per_px, cfg):
     for n in nodes:
         counts[n["role"]] += 1
     stats["role_counts"] = counts
+    stats["verifier"] = verdicts is not None
     stats["n_truncated"] = sum(n.get("truncated", False) for n in reps if n["role"] == "particle")
     stats["n_touches_exclusion"] = sum(
         n["touches_exclusion"] for n in reps if n["role"] == "particle"

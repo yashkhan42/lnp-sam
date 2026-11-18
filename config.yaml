@@ -28,6 +28,14 @@ cleanup:
   annot_grow_pad_frac: 0.7     # A2: bounded grow window = OCR box padded by this * box size
   annot_grow_area_mult: 8      # A2: reject grown region if area > this * OCR-box area (fall back to padded box)
   annot_dilate_px: 2           # A2: dilation of an accepted annotation box
+
+  # --- v5 calibration amendment: remove both lines to restore the original pairing ---
+  bar_edge_contrast: 0.25      # a calibration bar must differ from the rows above and below it (drops white info-bar strips)
+  cal_thin_bars: true          # also look for 1-2 px scale bars in the rows around each scale label (Zeiss info bars)
+  cal_bar_max_len_frac: 0.9    # a line spanning >= 90% of the panel width is a frame line, not a scale bar
+  cal_label_bar_thick: 1.5     # near a scale label, a bar may be up to 1.5x the label height thick (thick bars in small crops)
+  cal_label_bar_min_aspect: 4  # near a scale label, length/thickness may be as low as 4
+  exclude_databar: true        # exclude an instrument data bar whole: from its full-width frame line to the panel edge
   burn_bar_pure_bright: 0.95   # A3: burned-in bar near-saturation (bright)
   burn_bar_pure_dark: 0.05     # A3: burned-in bar near-saturation (dark)
   burn_bar_std_max: 0.02       # A3: burned-in bars are ultra-flat along their length
@@ -73,6 +81,7 @@ resolve:
   gap_contact_min: 0.50
   orphan: {circularity: 0.70, ring_free_min: 0.50, ring_rho_min: 0.60, ring_std_max: 0.25}
   particle: {edge_min: 0.25, quality_min: 0.70, max_area_frac: 0.25}
+  dim_unsure: {enabled: true, pl_max: 0.70, pred_iou_max: 0.88, ring_free_min: 0.70}  # 8.3 (v6): dim, isolated outline SAM is unsure of -> background (R-DIM); false = v5
   large_round: {enabled: true, circularity: 0.75, solidity: 0.90}  # 8.3 (v3 D): large round solid mask -> particle, not R-LARGE
   frame_particle: true        # 8.1 (v3 F): round solid bg_candidate on the particle side is a particle, not background
   synth_parents: true         # 8.4 (v4): holes in a bg_candidate mask become virtual parents typed by C-AGG alone (false = v3)
@@ -84,6 +93,13 @@ resolve:
   cavity: {rule: single_hole, r_min: 0.25, r_max: 0.95, delta_max: 0.25, rho_margin: 0.15}  # 8.4 (v3 E): 'single_hole' | 'size' (original)
   stacked: {r_min: 0.25, delta_min: 0.25, circularity: 0.80, rho_tol: 0.05}
   spot_r_max: 0.25
+
+verifier:                     # v5: learned particle / cluster / background call in Step 4
+  enabled: false              # true, or pass --verifier to lnpsam.run
+  models_v2: runs/verifier_classifier_v2   # particle vs background; cutoff.json holds the frozen cutoff and veto
+  models_v3: runs/verifier_classifier_v3   # particle / cluster / background (only its cluster call is used)
+  device: cpu                 # DINOv2 device; cpu reproduces the training vectors
+  batch_size: 32
 
 recover:                      # step 5 (spec 9): deferred in v3, not used by the MVP
   box_scales: [1.6, 2.2]

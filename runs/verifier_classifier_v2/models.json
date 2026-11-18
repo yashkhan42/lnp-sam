@@ -1,0 +1,60 @@
+{
+ "versions": {
+  "A": "measured features -> HistGradientBoostingClassifier",
+  "B": "DINOv2 in/out/cls vectors -> StandardScaler + LogisticRegression",
+  "C": "mean of A and B probabilities"
+ },
+ "gbt_params": {
+  "learning_rate": 0.05,
+  "max_iter": 300,
+  "max_leaf_nodes": 8,
+  "min_samples_leaf": 10,
+  "l2_regularization": 1.0,
+  "random_state": 0
+ },
+ "logreg_C": 0.01,
+ "measured_features": [
+  "sam_pred_iou",
+  "sam_stability",
+  "log_area_px",
+  "log_area_rel",
+  "log_area_frac",
+  "circularity",
+  "solidity",
+  "log_aspect",
+  "extent",
+  "thickness_rel",
+  "has_holes",
+  "hole_frac",
+  "touches_border",
+  "mean_in",
+  "std_in",
+  "p10_in",
+  "p90_in",
+  "mean_ring",
+  "std_ring",
+  "contrast",
+  "contrast_abs",
+  "contrast_snr",
+  "core_minus_rim",
+  "edge_mean",
+  "edge_strong_frac",
+  "edge_vs_ring",
+  "grad_in",
+  "step2_edge_contrast"
+ ],
+ "dino_columns": 1152,
+ "dropped_constant_features": [
+  "touches_exclusion"
+ ],
+ "training_outlines": 618,
+ "training_particles": 285,
+ "cv_groups": 13,
+ "cv_group_column": "image_group",
+ "sklearn": "1.7.2",
+ "inputs_sha256": {
+  "measured_features.csv": "3cf86187ab296f9ba72e621f19d6ea8f9668c1343a6b5ed64c4d49f42978422e",
+  "dinov2_vits14.parquet": "0946ea595d312d12bc4eb3bd175c17bb4a29234caa0fa2bc56f490b06e1213f0",
+  "dinov2_vits14_pool.parquet": "964a4c92a7bcf5e963bf44280373fd3d099cce06b13f2687eec0289e077793be"
+ }
+}

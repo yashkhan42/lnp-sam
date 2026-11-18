@@ -1,0 +1,16 @@
+{
+ "version": "C",
+ "cutoff": 0.45,
+ "chosen_by": "person",
+ "rule": "max(particles kept - background kept) on a 0.05 grid; ties -> lower cutoff",
+ "rule_cutoff": 0.25,
+ "veto_roles": [
+  "gap",
+  "rejected"
+ ],
+ "also_report": [
+  0.25
+ ],
+ "chosen_on": "validation",
+ "validation_outlines": 154
+}
