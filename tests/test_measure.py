@@ -265,3 +265,12 @@ def test_class_overlay_draws_each_class_in_its_colour():
     body = img[:200]
     for name in ("rod", "hollow"):
         assert (body == np.array(overlay_mod.CLASS_COLORS[name], dtype=np.uint8)).all(axis=2).any(), name
+
+
+def test_panel_with_no_particles_is_measured():
+    """Every outline rejected (e.g. all called background): an empty table, no stats, no crash."""
+    particles = measure.particle_rows([], "empty_panel", "toy", None)
+    panel = measure.panel_summary([], particles, {}, "empty_panel", "toy", None, "missing", 5)
+    assert panel["n_particles"] == 0 and panel["stats_all"] is None
+    assert "TOO_FEW_FOR_STATS" in panel["flags"] and panel["n_by_morph"] == {"solid": 0, "hollow": 0, "rod": 0}
+    assert measure.panel_row(panel)["n_morph_rod"] == 0

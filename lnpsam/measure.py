@@ -234,7 +234,9 @@ def panel_summary(nodes, particles, resolve_panel, panel_id, paper_id, nm_per_px
         roles[n["role"]] += 1
     unit = "nm" if nm_per_px is not None else "px"
     size_col = f"d_{unit}"
-    in_stats = particles[particles["in_stats"]]
+    # astype(bool): with no particles the column is object dtype, and indexing with it would
+    # select columns instead of rows (KeyError on a panel where every outline was rejected).
+    in_stats = particles[particles["in_stats"].astype(bool)]
     free = in_stats[in_stats["aggregate_id"].isna()]
 
     flags = list(resolve_panel.get("flags", []))
