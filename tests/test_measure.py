@@ -221,3 +221,47 @@ def test_clean_overlay_draws_particles_but_not_cavities():
     cavity_edge = find_boundaries(cav, mode="inner")
     assert not drawn[cavity_edge].any()
     assert img.shape[0] > outer.shape[0]  # colour key below the image
+
+
+# --------------------------------------------------------------------------- #
+# v7 morphology class
+# --------------------------------------------------------------------------- #
+def test_morph_class_rules():
+    """rod by aspect (not when edge-cut), else hollow if a cavity, else solid."""
+    rod = {"aspect_min": 2.4, "skip_truncated": True}
+    assert measure.morph_class(3.0, False, False, rod) == "rod"
+    assert measure.morph_class(3.0, True, False, rod) == "rod"  # elongated with a cavity: rod
+    assert measure.morph_class(3.0, False, True, rod) == "solid"  # edge-cut cap looks elongated
+    assert measure.morph_class(3.0, False, True, {"aspect_min": 2.4, "skip_truncated": False}) == "rod"
+    assert measure.morph_class(2.39, True, False, rod) == "hollow"
+    assert measure.morph_class(1.1, False, False, rod) == "solid"
+    assert measure.morph_class(None, False, False, rod) == "solid"
+    assert measure.morph_class(float("nan"), False, False, None) == "solid"
+
+
+def test_elongated_particle_is_reported_as_rod():
+    """A 4:1 bar is a rod; a disk with a cavity is hollow; counts reach panel.json."""
+    rod_mask = np.zeros((200, 200), dtype=bool)
+    rod_mask[94:106, 20:68] = True
+    outer, cav = disk_mask((100, 140), 20), disk_mask((100, 140), 10)
+    result, ids = build_panel([(rod_mask, PARTICLE), (outer, PARTICLE), (cav, CAVITY)], [rod_mask, outer, cav])
+    m = _measure(result)
+    assert _row(m, ids[0])["morph"] == "rod"
+    assert _row(m, ids[1])["morph"] == "hollow"
+    assert m.panel["n_by_morph"]["rod"] == 1
+    assert measure.panel_row(m.panel)["n_morph_rod"] == 1
+
+
+def test_class_overlay_draws_each_class_in_its_colour():
+    rod_mask = np.zeros((200, 200), dtype=bool)
+    rod_mask[94:106, 20:68] = True
+    outer, cav = disk_mask((100, 140), 20), disk_mask((100, 140), 10)
+    result, ids = build_panel([(rod_mask, PARTICLE), (outer, PARTICLE), (cav, CAVITY)], [rod_mask, outer, cav])
+    m = _measure(result)
+    particles, aggregates = measure.final_masks(m)
+    assert {"rod", "hollow"} <= {p["morph"] for p in particles}  # the toy panel also has solid seeds
+    rgb = np.full((200, 200, 3), 128, dtype=np.uint8)
+    img = overlay_mod.class_overlay(rgb, particles, aggregates, np.zeros((200, 200), bool), m.panel)
+    body = img[:200]
+    for name in ("rod", "hollow"):
+        assert (body == np.array(overlay_mod.CLASS_COLORS[name], dtype=np.uint8)).all(axis=2).any(), name

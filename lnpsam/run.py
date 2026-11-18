@@ -444,6 +444,10 @@ def run_cleanup_stage(
                 particles, aggregates = measure_mod.final_masks(measured)
                 _write_overlays(measure_dir, panel_id, overlay_mod.overlay, rgb_u8,
                                 particles, aggregates, result.exclusion, measured.panel)
+                class_scale = 3 if max(rgb_u8.shape[:2]) < 600 else 1  # small literature crops drawn bigger
+                _write_png(os.path.join(measure_dir, f"{panel_id}__overlay_classes.png"),
+                           overlay_mod.class_overlay(rgb_u8, particles, aggregates, result.exclusion,
+                                                     measured.panel, scale=class_scale))
                 particle_frames.append(measured.particles)
                 panel_rows.append(measure_mod.panel_row(measured.panel))
                 stats = measured.panel["stats_all"]
@@ -456,6 +460,7 @@ def run_cleanup_stage(
                     f"    measure: particles={measured.panel['n_particles']}, "
                     f"in_stats={measured.panel['n_in_stats']}, "
                     f"hollow={measured.panel['n_hollow']}, "
+                    f"rods={(measured.panel.get('n_by_morph') or {}).get('rod', 0)}, "
                     f"aggregates={measured.panel['n_aggregates']}; {summary}"
                 )
 

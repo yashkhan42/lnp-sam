@@ -81,6 +81,7 @@ resolve:
   gap_contact_min: 0.50
   orphan: {circularity: 0.70, ring_free_min: 0.50, ring_rho_min: 0.60, ring_std_max: 0.25}
   particle: {edge_min: 0.25, quality_min: 0.70, max_area_frac: 0.25}
+  bg_frame: {enabled: true, area_frac: 0.5}  # 8.3 (v7): border-touching bg_candidate over half the content -> background (R-BG-FRAME); false = v6
   dim_unsure: {enabled: true, pl_max: 0.70, pred_iou_max: 0.88, ring_free_min: 0.70}  # 8.3 (v6): dim, isolated outline SAM is unsure of -> background (R-DIM); false = v5
   large_round: {enabled: true, circularity: 0.75, solidity: 0.90}  # 8.3 (v3 D): large round solid mask -> particle, not R-LARGE
   frame_particle: true        # 8.1 (v3 F): round solid bg_candidate on the particle side is a particle, not background
@@ -110,3 +111,7 @@ recover:                      # step 5 (spec 9): deferred in v3, not used by the
 
 measure:
   min_particles_for_stats: 5
+  # v7 morphology class (particles.csv "morph"): rod when aspect >= aspect_min and not cut by the
+  # image edge; else hollow (cavity found) or solid. aspect_min 2.4 = lowest ratio with no false rod
+  # call on the validation split of the classifier labels (dev data only; confirmed on its test split).
+  rod: {aspect_min: 2.4, skip_truncated: true}

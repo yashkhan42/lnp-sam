@@ -84,6 +84,12 @@ v5 amendment (switch ``verifier.enabled``; off restores v4 exactly):
   (V-CLUSTER). A C-STACKED particle the verifier calls ``background`` is
   dropped as ``rejected`` (V-CHILD-BG); its children move up.
 
+v7 amendment (switch ``bg_frame.enabled``; false restores v6 exactly):
+- R-BG-FRAME: a root that is a Step-2 background candidate, touches the panel
+  border and covers more than ``bg_frame.area_frac`` of the content area is
+  ``background`` (checked right after R-BG, so before R-LARGE). Fixes the
+  whole-background "aggregate" on textured lab SEM substrate.
+
 v6 amendment (switch ``dim_unsure.enabled``; false restores v5 exactly):
 - R-DIM: a root that would be R-PARTICLE but is dim (``pl`` below
   ``dim_unsure.pl_max``), that SAM itself was unsure of (predicted IoU below
@@ -515,6 +521,8 @@ def root_rule(n, stats, rcfg):
     orphan, part = rcfg["orphan"], rcfg["particle"]
     if n["bg_candidate"] and n["rho_in"] <= rcfg["rho_bg_max"]:
         return "background", "R-BG"
+    if is_frame_background(n, content_area, rcfg):
+        return "background", "R-BG-FRAME"  # v7
     if n["eqdiam"] < stats["d_min"]:
         return "speck", "R-SPECK"
     if (
@@ -545,6 +553,18 @@ def root_rule(n, stats, rcfg):
                 return "background", "R-DIM"  # v6
             return "particle", "R-PARTICLE"
     return "rejected", "R-REJECT"
+
+
+def is_frame_background(n, content_area, rcfg):
+    """v7 R-BG-FRAME: a Step-2 background candidate that touches the panel border and covers
+    more than ``bg_frame.area_frac`` of the content is the substrate itself, whatever its
+    contrast. On textured lab SEM substrate its mean sits on the particle side of mu_bg, so
+    R-BG missed it and R-LARGE reported the whole background as one aggregate."""
+    rule = rcfg.get("bg_frame") or {}
+    if not rule.get("enabled", False):
+        return False
+    return (bool(n["bg_candidate"]) and bool(n.get("touches_border", False))
+            and n["area"] > float(rule["area_frac"]) * content_area)
 
 
 def dim_and_unsure(n, rcfg):

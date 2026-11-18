@@ -386,3 +386,20 @@ def test_dim_rule_re_roots_children():
     nodes = _by_id(result)
     assert nodes[ids[0]]["rule_id"] == "R-DIM" and nodes[ids[0]]["role"] == "background"
     assert nodes[ids[1]]["parent"] is None and nodes[ids[1]]["rule_id"].startswith("R-")   # typed as a root
+
+
+def test_border_background_candidate_over_half_the_panel_is_background():
+    """v7 R-BG-FRAME: the substrate mask is background even when its mean is particle-like."""
+    rcfg = copy.deepcopy(CFG["resolve"])
+    rcfg["bg_frame"] = {"enabled": True, "area_frac": 0.5}
+    rcfg["large_round"] = {"enabled": False}
+    stats = {"content_area": 40000, "d_min": 4.0}
+    node = {"bg_candidate": True, "touches_border": True, "rho_in": 0.57, "eqdiam": 190.0, "circularity": 0.6,
+            "ring_free_frac": 0.0, "ring_rho": 0.0, "ring_std": 0.0, "contact": 0.0, "pl": 1.3, "area": 30000,
+            "edge_contrast": 1.0, "quality": 1.0, "solidity": 0.98}
+    assert resolve.root_rule(node, stats, rcfg) == ("background", "R-BG-FRAME")
+    assert resolve.root_rule(dict(node, touches_border=False), stats, rcfg) == ("aggregate", "R-LARGE")
+    assert resolve.root_rule(dict(node, bg_candidate=False), stats, rcfg) == ("aggregate", "R-LARGE")
+    assert resolve.root_rule(dict(node, area=15000), stats, rcfg) == ("aggregate", "R-LARGE")  # under half
+    rcfg["bg_frame"]["enabled"] = False
+    assert resolve.root_rule(node, stats, rcfg) == ("aggregate", "R-LARGE")                     # v6

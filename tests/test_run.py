@@ -131,7 +131,8 @@ def test_steps_1_to_6_write_outputs_and_skip_sam_on_rerun(tmp_path, monkeypatch)
 
     # Final results (measure/, spec 10 v3): only what is reported.
     measure = out_dir / "measure"
-    for name in ("particles.csv", "panel.json", "particles.tif", "overlay.png", "overlay_ids.png"):
+    for name in ("particles.csv", "panel.json", "particles.tif", "overlay.png", "overlay_ids.png",
+                 "overlay_classes.png"):
         assert (measure / f"toy_panel__{name}").is_file()
     assert not (measure / "toy_panel__nodes.parquet").exists()
     assert not (measure / "toy_panel__aggregates.tif").exists()  # no aggregates here

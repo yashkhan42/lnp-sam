@@ -305,3 +305,32 @@ def overlay(rgb_u8, particles, aggregates, exclusion, panel, label_ids=False, sc
         ("aggregate", (255, 255, 255), 3, False),
     ]
     return np.vstack([img, _key_strip(img.shape[1], scale, key)])
+
+
+# v7: one colour per morphology class (particles.csv ``morph``), for the four-class figure.
+CLASS_COLORS = {"solid": (0, 200, 255), "hollow": (255, 215, 0), "rod": (255, 60, 220)}
+AGGREGATE_COLOR = (255, 140, 0)
+
+
+def class_overlay(rgb_u8, particles, aggregates, exclusion, panel, scale=1):
+    """Step-6 overlay coloured by class: solid, hollow, rod (``particle["morph"]``) and
+    cluster (aggregates, thick). Particles out of the size statistics are dashed, as in
+    :func:`overlay`."""
+    img = _base_image(rgb_u8, exclusion, scale)
+    width = max(1, scale // 2)
+    for agg in aggregates:
+        cv2.drawContours(img, _contours(agg["mask"], scale), -1, AGGREGATE_COLOR, 3 * scale, lineType=cv2.LINE_8)
+    for part in particles:
+        color = CLASS_COLORS.get(part.get("morph"), CLASS_COLORS["solid"])
+        contours = _contours(part["mask"], scale)
+        if part["in_stats"]:
+            cv2.drawContours(img, contours, -1, color, max(width, scale), lineType=cv2.LINE_8)
+        else:
+            _dashed_contours(img, contours, color, max(width, scale))
+    counts = {c: sum(p.get("morph") == c for p in particles) for c in CLASS_COLORS}
+    txt = (f"{_calibration_text(panel)}  solid {counts['solid']}  hollow {counts['hollow']}  "
+           f"rod {counts['rod']}  cluster {len(aggregates)}")
+    cv2.putText(img, txt, (4, int(12 * scale)), _FONT, 0.35 * scale, (255, 255, 0), 1, cv2.LINE_AA)
+    key = [(name, CLASS_COLORS[name], 1, False) for name in ("solid", "hollow", "rod")]
+    key.append(("cluster", AGGREGATE_COLOR, 3, False))
+    return np.vstack([img, _key_strip(img.shape[1], scale, key)])
