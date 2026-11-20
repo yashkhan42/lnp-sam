@@ -90,6 +90,25 @@ v7 amendment (switch ``bg_frame.enabled``; false restores v6 exactly):
   ``background`` (checked right after R-BG, so before R-LARGE). Fixes the
   whole-background "aggregate" on textured lab SEM substrate.
 
+v8 amendment (switches ``cavity.centre_rule`` and ``cavity.light_region.enabled``;
+``true`` / ``false`` restore v7 exactly). Developed on development panels only:
+- No centre rule. The single hole (v3 E) may sit anywhere inside the particle,
+  also against its outline (a broken SEM shell shows its cavity through the
+  opening). The offset test (``delta_max``) stays only for cores.
+- C-CAVITY-LIGHT: on TEM a cavity is seen through two shell walls, so it is
+  lighter than the shell but nowhere near background-bright, and SAM rarely
+  outlines it. Particles without a cavity on a ``light_region`` modality that
+  are large, convex and compact enough to show a shell are smoothed and searched
+  for a light region of two kinds (:func:`light_region`): enclosed (every path
+  to the outline climbs over darker shell; a solid sphere only gets lighter
+  toward its edge, so it has none) or an opening (a patch lighter than the
+  particle's own radial profile, which may reach the outline; only on particles
+  at least ``open_min_particle_px`` across). Exactly one blob-shaped region of
+  at least ``r_min`` of the diameter (and ``d_min``) is the cavity. It becomes a
+  ``virtual`` child with role ``cavity`` (source ``intensity_cavity``), so Step 6
+  measures it like any other cavity. Particles themselves are not changed. Set
+  on Yash's development TEM labels (Xiong 2017), never on the 27 panels.
+
 v6 amendment (switch ``dim_unsure.enabled``; false restores v5 exactly):
 - R-DIM: a root that would be R-PARTICLE but is dim (``pl`` below
   ``dim_unsure.pl_max``), that SAM itself was unsure of (predicted IoU below
@@ -110,6 +129,7 @@ import math
 import numpy as np
 import pandas as pd
 from scipy import ndimage
+from skimage import morphology
 from skimage.filters import gaussian, sobel
 from skimage.segmentation import find_boundaries
 
@@ -121,6 +141,9 @@ from . import proposals as proposals_mod
 SYNTH_SOURCE = "synth_bg_hole"
 SYNTH_AGG_RULE = "R-SYNTH-AGG"
 SYNTH_DROP_RULE = "R-SYNTH-DROP"
+# v8 cavities found from intensity inside a particle.
+LIGHT_SOURCE = "intensity_cavity"
+LIGHT_RULE = "C-CAVITY-LIGHT"
 
 # Literal values from the spec text (not tunable thresholds).
 _BG_DILATE_PX = 2  # 8.1 step 2: dilate the union of representatives by 2 px
@@ -589,6 +612,170 @@ def verdict_root_rule(n, verdict, stats):
     return "background", V_BG
 
 
+def _inscribed_frac(n):
+    """Largest inscribed circle's diameter over ``eqdiam``: 1 for a disc, ~0.7 for a
+    half disc cut by the panel border, ~0.4 for a thin sliver."""
+    y0, y1, x0, x1 = _window(n["bbox"], 0, n["filled"].shape)
+    crop = np.pad(n["filled"][y0:y1, x0:x1], 1)
+    return float(2.0 * ndimage.distance_transform_edt(crop).max() / n["eqdiam"]) if n["eqdiam"] > 0 else 0.0
+
+
+def light_region(p, gray, stats, lcfg, d_min):
+    """v8 C-CAVITY-LIGHT: the one region inside ``p`` lighter than its shell.
+
+    ``rho`` (8.1: ``1`` = particle level, ``0`` = background on either modality)
+    is smoothed inside the particle. Enclosed means every path from the region to
+    the particle outline climbs over darker material: the grayscale hole fill
+    of ``rho`` (reconstruction by erosion from the outline) minus ``rho`` is the
+    region's depth. A solid sphere on TEM thins toward its edge, so its ``rho``
+    only falls outward and no pixel has depth. Pixels at least ``margin`` of the
+    particle's dark level (``ref_pct`` percentile) deep are candidates, joined by
+    the pixels of an opening (:func:`_open_patch`) on large enough particles.
+    Exactly one blob-shaped region (inscribed circle at least
+    ``region_min_inscribed`` of its diameter) of at least ``r_min`` of the
+    particle (and ``d_min``) is the cavity; with ``single: false`` the largest.
+
+    Returns ``(mask, info)``: a full-panel boolean mask or ``None``, and the
+    values behind the decision.
+    """
+    sigma = max(float(lcfg["sigma_min_px"]), float(lcfg["sigma_frac"]) * p["eqdiam"])
+    pad = int(math.ceil(3 * sigma)) + 2
+    y0, y1, x0, x1 = _window(p["bbox"], pad, gray.shape)
+    smooth = ndimage.gaussian_filter(gray[y0:y1, x0:x1].astype(np.float64), sigma, mode="nearest")
+    rho = (smooth - stats["mu_bg"]) / (stats["mu_p"] - stats["mu_bg"])
+    f = p["filled"][y0:y1, x0:x1]
+    info = {"sigma": sigma, "ref": None, "n_regions": 0, "r": None, "depth": None}
+    if f.sum() < 9 or stats["mu_p"] == stats["mu_bg"]:
+        return None, info
+    ref = float(np.percentile(rho[f], float(lcfg["ref_pct"])))
+    info["ref"] = ref
+    if not ref > 0:
+        return None, info
+    # Grayscale hole fill inside the particle: outside pixels are the exit.
+    low = float(rho[f].min()) - 1.0
+    image = np.where(f, rho, low)
+    seed = np.where(f, float(rho[f].max()), low)
+    filled = morphology.reconstruction(seed, image, method="erosion")
+    depth = np.where(f, filled - rho, 0.0)
+    light = depth >= float(lcfg["margin"]) * ref
+    if lcfg.get("open_patch", False) and p["eqdiam"] >= float(lcfg["open_min_particle_px"]):
+        light |= _open_patch(rho, f, ref, lcfg)
+    labels, count = ndimage.label(light, structure=proposals_mod._EIGHT_CONNECTED)
+    min_d = max(float(d_min), float(lcfg["r_min"]) * p["eqdiam"])
+    max_d = float(lcfg["r_max"]) * p["eqdiam"]
+    found = []
+    for k in range(1, count + 1):
+        region = ndimage.binary_fill_holes(labels == k)
+        d = math.sqrt(4.0 * region.sum() / math.pi)
+        # A cavity is a blob; edge blur and uneven illumination give thin crescents.
+        compact = 2.0 * ndimage.distance_transform_edt(np.pad(region, 1)).max() / d
+        if min_d <= d <= max_d and compact >= float(lcfg["region_min_inscribed"]):
+            found.append((d, region, float(depth[labels == k].max())))
+    info["n_regions"] = len(found)
+    if not found or (len(found) > 1 and lcfg.get("single", True)):
+        return None, info
+    d, region, peak = max(found, key=lambda x: x[0])
+    info["r"] = d / p["eqdiam"]
+    info["depth"] = peak / ref
+    mask = np.zeros(gray.shape, dtype=bool)
+    mask[y0:y1, x0:x1] = region
+    return mask, info
+
+
+def _open_patch(rho, f, ref, lcfg):
+    """Pixels of a light patch that may reach the outline (an opening seen on TEM).
+
+    A solid sphere is lighter toward its edge all the way round, so the particle's
+    own median ``rho`` at each normalized depth (0 at the outline, 1 at the
+    deepest point) is what it should look like. A patch at least ``open_margin``
+    of the dark level lighter than that, deeper than ``open_t_min`` (the outermost
+    pixels are blurred into the background) and not background itself (``rho`` at
+    least ``open_rho_min`` of the dark level) is a candidate. Neighbours that
+    overlap the particle make it darker, not lighter.
+    """
+    dist = ndimage.distance_transform_edt(f)
+    t = dist / dist.max()
+    bins = int(lcfg["profile_bins"])
+    idx = np.minimum((t * bins).astype(int), bins - 1)
+    expected = np.zeros(bins)
+    for b in range(bins):
+        vals = rho[f & (idx == b)]
+        expected[b] = np.median(vals) if vals.size else np.nan
+    residual = np.where(f, expected[idx] - rho, 0.0)
+    return (
+        f & (t >= float(lcfg["open_t_min"]))
+        & (np.nan_to_num(residual) >= float(lcfg["open_margin"]) * ref)
+        & (rho >= float(lcfg["open_rho_min"]) * ref)
+    )
+
+
+def add_light_cavities(nodes, gray, stats, rcfg):
+    """v8: a virtual ``cavity`` child for each particle with an enclosed light region.
+
+    Only particles without a cavity are tried. Returns the new nodes (already
+    linked to their particle); ids continue after the largest existing id.
+    """
+    lcfg = rcfg["cavity"]["light_region"]
+    has_cavity = {n["parent"] for n in nodes if n.get("role") == "cavity"}
+    # A cavity needs a convex, compact particle large enough to show a shell around
+    # it; merged pairs and masks leaking into gaps are not convex (circularity
+    # would also reject spheres cut by the panel border).
+    particles = [
+        n for n in nodes
+        if n.get("role") == "particle" and n["node_id"] not in has_cavity
+        and n["eqdiam"] >= float(lcfg["min_particle_px"])
+        and n["solidity"] >= float(lcfg["min_solidity"])
+        and _inscribed_frac(n) >= float(lcfg["min_inscribed_frac"])
+    ]
+    if not particles:
+        return []
+    by_id = {n["node_id"]: n for n in nodes}
+    gradient = sobel(gaussian(gray, sigma=1, preserve_range=True))
+    gradient_scale = float(np.percentile(gradient, 95))
+    height, width = gray.shape
+    next_id = max(n["node_id"] for n in nodes) + 1
+    found = []
+    for p in sorted(particles, key=lambda n: n["node_id"]):
+        mask, info = light_region(p, gray, stats, lcfg, stats["d_min"])
+        if mask is None:
+            continue
+        node = {
+            "node_id": next_id + len(found),
+            "sam_annotation_id": -1,
+            "piece_index": 0,
+            "mask": mask,
+            "filled": mask,
+            "predicted_iou": math.nan,
+            "stability_score": math.nan,
+            "point_coords": [],
+            "source": LIGHT_SOURCE,
+            "virtual": True,
+            "rle": lnp_io.encode_rle(mask),
+            "filled_rle": lnp_io.encode_rle(mask),
+            "n_holes": 0,
+            "excl_overlap": 0.0,
+            "touches_exclusion": bool(p.get("touches_exclusion", False)),
+            "bg_candidate": False,
+        }
+        proposals_mod._node_features(node, gray, gradient, gradient_scale, (0, 0, width, height))
+        node.pop("_edge_hits")
+        (py, px), (cy, cx) = p["centroid"], node["centroid"]
+        node.update(
+            representative_id=node["node_id"], is_representative=True, parent=p["node_id"],
+            graph_parent=None, children=[], adjacent=[], coverage=0.0, frame_particle=False,
+            role="cavity", rule_id=LIGHT_RULE, rule_trace=[LIGHT_RULE], subtype=None,
+            aggregate_id=None, split_from=None, n_spots=0,
+            truncated=bool(p.get("truncated", False)),
+            rho_in=float((gray[mask].mean() - stats["mu_bg"]) / (stats["mu_p"] - stats["mu_bg"])),
+            r=node["eqdiam"] / p["eqdiam"],
+            delta=math.hypot(cy - py, cx - px) / (p["eqdiam"] / 2.0),
+            light_ref=info["ref"],
+        )
+        by_id[p["node_id"]]["children"] = sorted(list(by_id[p["node_id"]]["children"]) + [node["node_id"]])
+        found.append(node)
+    return found
+
+
 class _Resolver:
     def __init__(self, reps, gray, stats, rcfg, verdicts=None):
         self.verdicts = verdicts
@@ -796,7 +983,8 @@ class _Resolver:
 
         SAM often outlines one hole with several overlapping masks, so
         overlapping hole masks form one hole; the largest mask represents it.
-        Two or more separate holes mean no cavity.
+        Two or more separate holes mean no cavity. v8 (``centre_rule: false``):
+        the hole may sit anywhere inside the particle.
         """
         cav = self.rcfg["cavity"]
         # Speck-sized hole-like children are noise: spots, not a second hole.
@@ -812,7 +1000,8 @@ class _Resolver:
         if len(groups) != 1:
             return None
         h = max(groups[0], key=lambda c: (c["area"], -c["node_id"]))
-        if h["delta"] <= cav["delta_max"] and h["r"] <= cav["r_max"]:
+        placed = h["delta"] <= cav["delta_max"] if cav.get("centre_rule", True) else True
+        if placed and h["r"] <= cav["r_max"]:
             return h["node_id"]
         return None
 
@@ -990,6 +1179,11 @@ def run_resolve(graph_result, gray, content_mask, modality, nm_per_px, cfg, verd
         resolver.run()
         resolver.finish()
         log = resolver.log
+        lcfg = rcfg["cavity"].get("light_region", {})
+        if lcfg.get("enabled", False) and modality in lcfg.get("modalities", []):
+            light = add_light_cavities(nodes, gray, stats, rcfg)
+            nodes.extend(light)
+            stats["n_light_cavities"] = len(light)
 
     counts = {role: 0 for role in ROLES}
     for n in nodes:

@@ -274,3 +274,12 @@ def test_panel_with_no_particles_is_measured():
     assert panel["n_particles"] == 0 and panel["stats_all"] is None
     assert "TOO_FEW_FOR_STATS" in panel["flags"] and panel["n_by_morph"] == {"solid": 0, "hollow": 0, "rod": 0}
     assert measure.panel_row(panel)["n_morph_rod"] == 0
+
+
+def test_light_cavity_is_measured_like_a_sam_cavity():
+    """v8: a C-CAVITY-LIGHT cavity makes the particle hollow with a cavity diameter."""
+    outer, centre = disk_mask((60, 60), 30), disk_mask((60, 60), 14)
+    result, ids = build_panel([(outer, PARTICLE), (centre, 0.5)], [outer])
+    row = _measure(result).particles.set_index("particle_id").loc[ids[0]]
+    assert bool(row["hollow"]) and row["morph"] == "hollow"
+    assert abs(row["cavity_d_px"] - 28) < 6

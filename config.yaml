@@ -91,7 +91,33 @@ resolve:
   split: {max_children: 3, r_min: 0.45, coverage_min: 0.70}
   aggregate: {min_children: 3, coverage_min: 0.40}
   group_members_only: true    # 8.4 (v3 C): C-SPLIT/C-AGG count only particle-like children >= d_min
-  cavity: {rule: single_hole, r_min: 0.25, r_max: 0.95, delta_max: 0.25, rho_margin: 0.15}  # 8.4 (v3 E): 'single_hole' | 'size' (original)
+  cavity:                     # 8.4 (v3 E): rule 'single_hole' | 'size' (original)
+    rule: single_hole
+    r_min: 0.25
+    r_max: 0.95
+    delta_max: 0.25           # centre offset; v8: cores only, unless centre_rule is true
+    rho_margin: 0.15
+    centre_rule: false        # v8: the single hole may sit anywhere inside the particle; true restores v7
+    light_region:             # v8 C-CAVITY-LIGHT: enclosed region lighter than the shell (TEM)
+      enabled: true           # false restores v7
+      modalities: [TEM]
+      sigma_frac: 0.04        # Gaussian smoothing, fraction of the particle diameter
+      sigma_min_px: 1.0
+      ref_pct: 90             # the particle's dark level: this percentile of rho inside it
+      margin: 0.15            # cavity depth (rho climb to the outline) >= margin * dark level
+      r_min: 0.15             # cavity diameter >= r_min * particle diameter (and >= d_min)
+      r_max: 0.9
+      single: true            # two or more separate light regions: no cavity (as v3 E for holes)
+      min_particle_px: 20     # particles smaller than this, or thinner, are not tried
+      min_inscribed_frac: 0.6 # inscribed circle / eqdiam: disc 1, half disc 0.7, sliver 0.4
+      min_solidity: 0.9       # merged pairs and masks leaking into gaps are not tried
+      region_min_inscribed: 0.5  # region's inscribed circle / its eqdiam: blobs pass, thin crescents do not
+      open_patch: true        # also a light patch reaching the outline (an opening), see _open_patch
+      open_min_particle_px: 45  # openings are only looked for on particles at least this large
+      profile_bins: 8         # depth bins of the particle's own radial profile
+      open_margin: 0.15       # patch >= open_margin * dark level lighter than the profile
+      open_t_min: 0.1         # ignore the outermost 10% of the depth (blurred edge)
+      open_rho_min: 0.25      # a patch is not background: rho >= open_rho_min * dark level
   stacked: {r_min: 0.25, delta_min: 0.25, circularity: 0.80, rho_tol: 0.05}
   spot_r_max: 0.25
 

@@ -171,10 +171,13 @@ def test_two_holes_are_spots():
     assert _by_id(result)[ids[0]]["n_spots"] == 2
 
 
-def test_off_centre_hole_is_spot():
+def test_off_centre_hole_is_cavity():
+    """v8: no centre rule; the single hole may sit anywhere inside the particle."""
     draw, masks = _hollow([(60, 80)])  # centroid offset ~0.67 of the radius
     result, ids = _panel(draw, masks)
-    assert _roles(result, ids) == ["particle", "spot"]
+    assert _roles(result, ids) == ["particle", "cavity"]
+    v7, ids = _panel(draw, masks, cfg=_cfg(cavity={"centre_rule": True}))
+    assert _roles(v7, ids) == ["particle", "spot"]
 
 
 def test_overlapping_masks_of_one_hole_count_once():
@@ -403,3 +406,97 @@ def test_border_background_candidate_over_half_the_panel_is_background():
     assert resolve.root_rule(dict(node, area=15000), stats, rcfg) == ("aggregate", "R-LARGE")  # under half
     rcfg["bg_frame"]["enabled"] = False
     assert resolve.root_rule(node, stats, rcfg) == ("aggregate", "R-LARGE")                     # v6
+
+
+# --------------------------------------------------------------------------- #
+# v8: C-CAVITY-LIGHT (enclosed region lighter than the shell, TEM)
+# --------------------------------------------------------------------------- #
+LIGHT = 0.5  # lighter than the shell (0.3), far darker than the background (0.8)
+
+
+def _light_cfg(**changes):
+    cfg = copy.deepcopy(CFG)
+    cfg["resolve"]["cavity"]["light_region"].update(changes)
+    return cfg
+
+
+def _light_cavities(result):
+    return [n for n in result.nodes if n.get("rule_id") == "C-CAVITY-LIGHT"]
+
+
+def test_light_centre_without_a_sam_mask_is_a_cavity():
+    """SAM outlines only the particle; the lighter centre is found from intensity."""
+    outer, centre = _disk((60, 60), 30), _disk((60, 60), 14)
+    result, ids = _panel([(outer, PARTICLE), (centre, LIGHT)], [outer])
+    assert _roles(result, ids) == ["particle"]
+    (cav,) = _light_cavities(result)
+    assert cav["role"] == "cavity" and cav["parent"] == ids[0] and cav["virtual"]
+    assert cav["source"] == resolve.LIGHT_SOURCE
+    assert cav["node_id"] in _by_id(result)[ids[0]]["children"]
+    assert abs(cav["eqdiam"] - 28) < 6
+    assert result.panel["role_counts"]["cavity"] == 1
+    off, _ = _panel([(outer, PARTICLE), (centre, LIGHT)], [outer], cfg=_light_cfg(enabled=False))
+    assert not _light_cavities(off) and "n_light_cavities" not in off.panel  # v7 exactly
+    sem_only, _ = _panel([(outer, PARTICLE), (centre, LIGHT)], [outer], cfg=_light_cfg(modalities=["SEM"]))
+    assert not _light_cavities(sem_only)
+
+
+def test_off_centre_light_region_is_a_cavity():
+    outer, patch = _disk((60, 60), 30), _disk((60, 74), 9)  # 14 px off centre, 7 px of shell left
+    result, ids = _panel([(outer, PARTICLE), (patch, LIGHT)], [outer])
+    (cav,) = _light_cavities(result)
+    assert cav["delta"] > 0.4
+
+
+def test_solid_sphere_thinning_to_its_edge_has_no_cavity():
+    """A solid TEM sphere is darkest at its centre and lighter toward its edge."""
+    rings = [(_disk((60, 60), r), v) for r, v in [(30, 0.48), (24, 0.40), (17, 0.33), (9, 0.28)]]
+    result, ids = _panel(rings, [rings[0][0]])
+    assert _roles(result, ids) == ["particle"]
+    assert not _light_cavities(result)
+
+
+def test_light_patch_reaching_the_outline_is_an_opening():
+    """An opening: a light patch that reaches the outline is a cavity too."""
+    outer = _disk((60, 60), 30)
+    bite = _disk((60, 86), 10) & outer
+    result, ids = _panel([(outer, PARTICLE), (bite, LIGHT)], [outer])
+    (cav,) = _light_cavities(result)
+    assert cav["parent"] == ids[0] and cav["delta"] > 0.5
+    enclosed_only, _ = _panel([(outer, PARTICLE), (bite, LIGHT)], [outer], cfg=_light_cfg(open_patch=False))
+    assert not _light_cavities(enclosed_only)
+    small_only, _ = _panel([(outer, PARTICLE), (bite, LIGHT)], [outer], cfg=_light_cfg(open_min_particle_px=80))
+    assert not _light_cavities(small_only)
+
+
+def test_thin_light_crescent_along_the_edge_is_not_a_cavity():
+    """Edge blur or uneven illumination: a thin crescent, not a blob."""
+    outer = _disk((60, 60), 30)
+    crescent = outer & ~_disk((60, 57), 28) & (np.arange(SHAPE[1])[None, :] > 60)
+    result, ids = _panel([(outer, PARTICLE), (crescent, LIGHT)], [outer])
+    assert not _light_cavities(result)
+
+
+def test_two_light_regions_are_not_a_cavity():
+    outer = _disk((60, 60), 30)
+    a, b = _disk((60, 48), 7), _disk((60, 72), 7)
+    result, ids = _panel([(outer, PARTICLE), (a, LIGHT), (b, LIGHT)], [outer])
+    assert not _light_cavities(result)
+
+
+def test_particle_with_a_sam_cavity_is_not_tried_again():
+    outer, cav = _disk((60, 60), 30), _disk((60, 60), 14)
+    result, ids = _panel([(outer, PARTICLE), (cav, CAVITY)], [outer, cav])
+    assert _roles(result, ids) == ["particle", "cavity"]
+    assert not _light_cavities(result)
+
+
+def test_thin_particle_is_not_tried():
+    """Slivers (thin edge strips) cannot show a shell around a cavity."""
+    strip = np.zeros(SHAPE, dtype=bool)
+    strip[40:52, 20:120] = True
+    middle = np.zeros(SHAPE, dtype=bool)
+    middle[44:48, 40:100] = True
+    result, ids = _panel([(strip, PARTICLE), (middle, LIGHT)], [strip])
+    assert resolve._inscribed_frac(_by_id(result)[ids[0]]) < 0.6
+    assert not _light_cavities(result)
