@@ -20,6 +20,12 @@ edge (an edge-cut sphere looks elongated); otherwise ``hollow`` when a cavity
 was found, else ``solid``. Clusters are the ``aggregate`` rows. The threshold
 was set on development labels only (validation split of the classifier labels).
 
+Image-level morphology (v9, :mod:`lnpsam.morphology`): every particle also gets
+``circularity`` (of its filled outline), ``irregular`` (not a rod, not cut by the
+image edge, circularity below ``measure.irregular.circularity_max``) and
+``shape`` (rod > hollow > irregular > solid), and ``panel.json`` gets a
+``morphology`` verdict for the whole image. ``morph`` is unchanged.
+
 Units: ``*_px`` columns are always filled; ``*_nm`` columns only when the panel
 is calibrated (5.5). Panel statistics use ``d_nm``, or ``d_px`` when
 uncalibrated (``stats_unit``).
@@ -36,6 +42,7 @@ import pandas as pd
 import tifffile
 from skimage import measure as sk_measure
 
+from . import morphology as morph_mod
 from .resolve import ROLES
 
 ORPHAN_FALLBACK_RULE = "ORPHAN-FALLBACK"
@@ -47,9 +54,10 @@ PARTICLE_COLUMNS = (
     "area_nm2", "cavity_d_nm", "shell_nm", "core_d_nm", "hollow", "truncated",
     "touches_exclusion", "aggregate_id", "source", "rule_id", "flags", "in_stats",
     "area_px", "feret_max_px", "cavity_d_px", "shell_px", "core_d_px", "n_spots",
-    "morph",
+    "morph", "circularity", "irregular", "shape",
 )
 MORPH_CLASSES = ("solid", "hollow", "rod")
+SHAPE_CLASSES = morph_mod.SHAPES
 # v7 defaults, used when the config has no measure.rod block.
 ROD_DEFAULTS = {"aspect_min": 2.4, "skip_truncated": True}
 
@@ -110,6 +118,17 @@ def _shape_measures(filled, bbox):
     return feret, aspect
 
 
+def _circularity(node):
+    """4 pi A / P^2 of the filled outline (Step 2's value when the node has one)."""
+    value = node.get("circularity")
+    if value is not None and not (isinstance(value, float) and math.isnan(value)):
+        return float(value)
+    filled = np.asarray(node["filled"], dtype=bool)
+    area = float(filled.sum())
+    perimeter = float(sk_measure.perimeter(filled))
+    return min(1.0, 4.0 * math.pi * area / (perimeter * perimeter)) if perimeter > 0 else 1.0
+
+
 def _scaled(value_px, nm_per_px, power=1):
     if value_px is None or nm_per_px is None:
         return None
@@ -125,7 +144,7 @@ def morph_class(aspect, hollow, truncated, rod_cfg=None):
     return "hollow" if hollow else "solid"
 
 
-def particle_rows(nodes, panel_id, paper_id, nm_per_px, rod_cfg=None):
+def particle_rows(nodes, panel_id, paper_id, nm_per_px, rod_cfg=None, irregular_cfg=None):
     """Spec 10.1: one row per ``particle`` node, with its cavity and core."""
     by_parent = {}
     for n in nodes:
@@ -146,6 +165,9 @@ def particle_rows(nodes, panel_id, paper_id, nm_per_px, rod_cfg=None):
         flags = list(n["flags"])
         truncated = bool(n.get("truncated", False))
         touches_exclusion = bool(n.get("touches_exclusion", False))
+        morph = morph_class(aspect, bool(cavities), truncated, rod_cfg)
+        circularity = _circularity(n)
+        irregular = morph_mod.is_irregular(circularity, morph, truncated, irregular_cfg)
         rows.append(
             {
                 "particle_id": int(n["node_id"]),
@@ -175,7 +197,10 @@ def particle_rows(nodes, panel_id, paper_id, nm_per_px, rod_cfg=None):
                 "shell_px": shell,
                 "core_d_px": core_d,
                 "n_spots": int(n.get("n_spots", 0)),
-                "morph": morph_class(aspect, bool(cavities), truncated, rod_cfg),
+                "morph": morph,
+                "circularity": circularity,
+                "irregular": irregular,
+                "shape": morph_mod.particle_shape(morph, bool(cavities), irregular),
             }
         )
     frame = pd.DataFrame(rows, columns=PARTICLE_COLUMNS)
@@ -226,9 +251,10 @@ def _aggregate_rows(nodes, particles, nm_per_px):
 
 
 def panel_summary(nodes, particles, resolve_panel, panel_id, paper_id, nm_per_px,
-                  cal_source, min_count):
+                  cal_source, min_count, cfg=None):
     """Spec 10.2 summary. Stats are over ``in_stats`` particles, twice: all, and
-    without aggregate members; each only if it has ``min_count`` particles."""
+    without aggregate members; each only if it has ``min_count`` particles.
+    ``morphology`` is the v9 image-level verdict (cutoffs from ``cfg``)."""
     roles = {role: 0 for role in ROLES}
     for n in nodes:
         roles[n["role"]] += 1
@@ -248,6 +274,9 @@ def panel_summary(nodes, particles, resolve_panel, panel_id, paper_id, nm_per_px
     stats_free = size_stats(free[size_col].tolist(), min_count)
     if stats_all is None:
         flags.append("TOO_FEW_FOR_STATS")
+    aggregates = _aggregate_rows(nodes, particles, nm_per_px)
+    rod_cfg = dict(ROD_DEFAULTS, **(((cfg or {}).get("measure") or {}).get("rod") or {}))
+    verdict = morph_mod.image_verdict(particles, aggregates, cfg, aspect_min=float(rod_cfg["aspect_min"]))
 
     return {
         "panel_id": panel_id,
@@ -262,6 +291,9 @@ def panel_summary(nodes, particles, resolve_panel, panel_id, paper_id, nm_per_px
         "n_hollow": int(particles["hollow"].sum()),
         "n_by_morph": {c: int((particles["morph"] == c).sum()) for c in MORPH_CLASSES}
         if "morph" in particles else None,
+        "n_by_shape": {c: int((particles["shape"] == c).sum()) for c in SHAPE_CLASSES}
+        if "shape" in particles else None,
+        "morphology": verdict,
         "n_aggregates": int(roles.get("aggregate", 0)),
         "role_counts": roles,
         "flags": flags,
@@ -269,7 +301,7 @@ def panel_summary(nodes, particles, resolve_panel, panel_id, paper_id, nm_per_px
         "min_particles_for_stats": int(min_count),
         "stats_all": stats_all,
         "stats_excl_aggregates": stats_free,
-        "aggregates": _aggregate_rows(nodes, particles, nm_per_px),
+        "aggregates": aggregates,
         "resolve": {
             k: resolve_panel.get(k)
             for k in ("mu_bg", "mu_p", "polarity", "n_seeds", "seed_mode", "bg_mode",
@@ -282,10 +314,13 @@ def panel_row(panel):
     """Flatten a panel summary into one ``panels_all.csv`` row."""
     row = {k: v for k, v in panel.items()
            if k not in ("role_counts", "stats_all", "stats_excl_aggregates", "aggregates", "resolve", "flags",
-                        "n_by_morph")}
+                        "n_by_morph", "n_by_shape", "morphology")}
     row["flags"] = ";".join(panel["flags"])
     for c in MORPH_CLASSES:
         row[f"n_morph_{c}"] = (panel.get("n_by_morph") or {}).get(c)
+    for c in SHAPE_CLASSES:
+        row[f"n_shape_{c}"] = (panel.get("n_by_shape") or {}).get(c)
+    row.update(morph_mod.panel_columns(panel.get("morphology")))
     for name in ("stats_all", "stats_excl_aggregates"):
         stats = panel[name] or {}
         for key in _STAT_KEYS:
@@ -411,9 +446,10 @@ def run_measure(resolve_result, panel_id, paper_id, nm_per_px, cal_source, cfg):
         n["flags"] = ["FRAME_PARTICLE"] if n.get("frame_particle") else []
     apply_orphan_fallback(nodes)
 
-    particles = particle_rows(nodes, panel_id, paper_id, nm_per_px, rod_cfg=cfg["measure"].get("rod"))
+    particles = particle_rows(nodes, panel_id, paper_id, nm_per_px, rod_cfg=cfg["measure"].get("rod"),
+                              irregular_cfg=cfg["measure"].get("irregular"))
     panel = panel_summary(
         nodes, particles, resolve_result.panel, panel_id, paper_id, nm_per_px,
-        cal_source, int(cfg["measure"]["min_particles_for_stats"]),
+        cal_source, int(cfg["measure"]["min_particles_for_stats"]), cfg=cfg,
     )
     return MeasureResult(nodes=nodes, particles=particles, panel=panel)

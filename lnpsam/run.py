@@ -46,6 +46,7 @@ from . import cleanup as cleanup_mod
 from . import graph as graph_mod
 from . import io as lnp_io
 from . import measure as measure_mod
+from . import morphology as morphology_mod
 from . import overlay as overlay_mod
 from . import proposals as proposals_mod
 from . import resolve as resolve_mod
@@ -463,6 +464,11 @@ def run_cleanup_stage(
                     f"rods={(measured.panel.get('n_by_morph') or {}).get('rod', 0)}, "
                     f"aggregates={measured.panel['n_aggregates']}; {summary}"
                 )
+                verdict = measured.panel.get("morphology")
+                if verdict:
+                    also = morphology_mod.secondary_text(verdict)
+                    print(f"    morphology: {morphology_mod.verdict_text(verdict)}"
+                          + (f"; also present: {also}" if also else ""))
 
     df = pd.DataFrame(rows)
     df.to_csv(os.path.join(cleanup_dir, "cleanup_all.csv"), index=False)

@@ -42,6 +42,10 @@ def run_folder(tmp_path):
         # Deliberately distinct saved numbers to check the GUI does not invent stats.
         "stats_all": {"n": 2, "mean": 63.45, "median": 61.23,
                       "sd": 4.56, "d10": 21.23, "d90": 99.87},
+        "morphology": {"main": "hollow", "tier": "confident", "label": "Mostly hollow",
+                       "confidence": "Confident", "reason": "Saved reason.",
+                       "secondary": [{"class": "cluster", "tier": "somewhat",
+                                      "label": "clusters/aggregates", "confidence": "Somewhat confident"}]},
     }))
     (measure / "empty__panel.json").write_text(json.dumps({
         "panel_id": "empty", "nm_per_px": None, "cal_source": "missing",
@@ -186,6 +190,10 @@ def test_async_load_atomic_views_and_ids_preserve_source_transform(qtbot, run_fo
     assert widget.current_run == run_folder
     assert widget.summary_values["Median"].text() == "61.23"
     assert widget.summary_values["Used in statistics"].text() == "2"
+    # The saved verdict is shown as written, not recomputed.
+    assert widget.morphology_label.text() == (
+        "Image morphology: Mostly hollow (Confident) · also present: clusters/aggregates (Somewhat confident)")
+    assert widget.morphology_label.toolTip() == widget.morphology_label.text() + "\nSaved reason."
     assert widget._canvas is not None
     canvas = widget._canvas
     assert widget.current_display.panel.ids_path not in widget.cache._images
@@ -208,6 +216,8 @@ def test_async_load_atomic_views_and_ids_preserve_source_transform(qtbot, run_fo
     assert widget.summary_values["Units"].text() == "px"
     assert widget.summary_values["Median"].text() == EM_DASH
     assert widget.summary_values["Scale"].text() == "Not found · sizes in pixels"
+    assert widget.morphology_label.text() == "Image morphology: not in these results"
+    assert widget.morphology_label.minimumSizeHint().width() == 0  # elides; never widens the window
     assert widget.particle_model.rowCount() == 0
     assert widget._canvas is canvas
     assert "No particles detected" in widget.warning_label.text()

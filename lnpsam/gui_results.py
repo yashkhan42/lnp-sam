@@ -19,25 +19,49 @@ from PySide6.QtCore import (
     QAbstractTableModel, QModelIndex, QObject, QRunnable, QRectF, QSize,
     QThreadPool, Qt, QUrl, Signal, Slot,
 )
-from PySide6.QtGui import QColor, QDesktopServices, QImage, QImageReader, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QImage, QImageReader, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFormLayout, QGraphicsPixmapItem, QGraphicsScene,
     QGraphicsView, QHeaderView, QHBoxLayout, QLabel, QLayout, QPushButton, QScrollArea, QSplitter,
     QTableView, QTabWidget, QVBoxLayout, QWidget,
 )
 
+from .morphology import secondary_text, verdict_text
+
 EM_DASH = "\N{EM DASH}"
+
+
+class _ElidedLabel(QLabel):
+    """One-line label that never forces its window wider: short of room, it ends in an ellipsis.
+
+    ``text()`` stays the full text, and the full text is drawn whenever it fits.
+    """
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, event) -> None:
+        rect = self.contentsRect()
+        metrics = self.fontMetrics()
+        if metrics.horizontalAdvance(self.text()) <= rect.width():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setFont(self.font())
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.drawText(rect, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                         metrics.elidedText(self.text(), Qt.TextElideMode.ElideRight, rect.width()))
 DISPLAY_BUDGET = 64 * 1024 * 1024
 # Leave half the decoded display budget for the one active QPixmap.
 IMAGE_BUDGET = DISPLAY_BUDGET // 2
-BOOLEAN_COLUMNS = {"hollow", "in_stats", "truncated", "touches_exclusion"}
+BOOLEAN_COLUMNS = {"hollow", "in_stats", "truncated", "touches_exclusion", "irregular"}
 INTEGER_COLUMNS = {"particle_id", "aggregate_id", "n_spots", "area_px"}
 PARTICLE_COLUMNS = (
     "particle_id", "panel_id", "paper_id", "d_px", "d_nm", "feret_max_nm",
     "aspect", "area_nm2", "cavity_d_nm", "shell_nm", "core_d_nm", "hollow",
     "truncated", "touches_exclusion", "aggregate_id", "source", "rule_id",
     "flags", "in_stats", "area_px", "feret_max_px", "cavity_d_px", "shell_px",
-    "core_d_px", "n_spots",
+    "core_d_px", "n_spots", "morph", "circularity", "irregular", "shape",
 )
 
 
@@ -310,7 +334,7 @@ class ParticleTableModel(QAbstractTableModel):
         self.rows = list(panel.rows) if panel else []
         self.unit = _unit(panel.summary) if panel else "px"
         first = ["particle_id", f"d_{self.unit}", "hollow", "in_stats",
-                 "truncated", "touches_exclusion", "aggregate_id"]
+                 "truncated", "touches_exclusion", "aggregate_id", "shape"]
         available = list(frame.columns) if frame is not None else list(PARTICLE_COLUMNS)
         self.columns = first + [column for column in available if column not in first]
         self.endResetModel()
@@ -360,7 +384,8 @@ class ParticleTableModel(QAbstractTableModel):
         name = self.columns[section]
         labels = {"particle_id": "ID", "hollow": "Hollow", "in_stats": "In statistics",
                   "truncated": "Truncated", "touches_exclusion": "Touches exclusion",
-                  "aggregate_id": "Aggregate ID", f"d_{self.unit}": f"Diameter ({self.unit})"}
+                  "aggregate_id": "Aggregate ID", f"d_{self.unit}": f"Diameter ({self.unit})",
+                  "shape": "Class", "irregular": "Irregular outline", "circularity": "Circularity"}
         return labels.get(name, name)
 
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
@@ -625,7 +650,27 @@ class ResultsWidget(QWidget):
         # Reserve one quiet text line so an ID decode never resizes the viewport
         # and shifts the same image's pan position while loading.
         self.loading_label.setMinimumHeight(self.loading_label.fontMetrics().height())
-        layout.addWidget(self.loading_label)
+        # v9: the image-level morphology verdict shares the status line, so it takes no extra
+        # height. It elides instead of widening the window; the tooltip has the full verdict
+        # and the reason.
+        self.morphology_label = _ElidedLabel()
+        self.morphology_label.setObjectName("morphologyVerdict")
+        self.morphology_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.morphology_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.morphology_label.setAccessibleName("Image morphology")
+        font = self.morphology_label.font()
+        font.setBold(True)
+        self.morphology_label.setFont(font)
+        self.morphology_label.hide()
+        # Same height as the plain status text: a bold font can be a pixel taller on some
+        # platforms, and the default window has no spare height for the distribution panel.
+        self.morphology_label.setFixedHeight(self.loading_label.minimumHeight())
+        status = QHBoxLayout()
+        status.setContentsMargins(0, 0, 0, 0)
+        status.setSpacing(12)
+        status.addWidget(self.morphology_label)
+        status.addWidget(self.loading_label, 1)
+        layout.addLayout(status)
         self.warning_label = QLabel()
         self.warning_label.setWordWrap(True)
         self.warning_label.setObjectName("scientificWarning")
@@ -825,6 +870,7 @@ class ResultsWidget(QWidget):
         for value in self.summary_values.values():
             value.setText(EM_DASH)
         self.warning_label.hide()
+        self.morphology_label.hide()
         if self._canvas is not None:
             self._canvas.hide()
         self.chart_empty.setText("Loading image…")
@@ -865,6 +911,24 @@ class ResultsWidget(QWidget):
             values["Scale"] = "Not found · sizes in pixels"
         for label, value in values.items():
             self.summary_values[label].setText(EM_DASH if value is None else str(value))
+        self._update_morphology(summary)
+
+    def _update_morphology(self, summary: dict) -> None:
+        verdict = summary.get("morphology")
+        if not verdict:
+            self.morphology_label.setText("Image morphology: not in these results")
+            self.morphology_label.setToolTip("Image morphology: not in these results\n"
+                                             "Run the analysis again to get the image-level morphology.")
+        else:
+            text = f"Image morphology: {verdict_text(verdict)}"
+            also = secondary_text(verdict)
+            if also:
+                text = f"{text} · also present: {also}"
+            self.morphology_label.setText(text)
+            reason = verdict.get("reason", "")
+            self.morphology_label.setToolTip(f"{text}\n{reason}" if reason else text)
+        self.morphology_label.setAccessibleDescription(self.morphology_label.toolTip())
+        self.morphology_label.show()
 
     def _tab_changed(self, index: int) -> None:
         if index == 0 and self.current_display is not None:

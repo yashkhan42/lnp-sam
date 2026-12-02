@@ -141,3 +141,25 @@ measure:
   # image edge; else hollow (cavity found) or solid. aspect_min 2.4 = lowest ratio with no false rod
   # call on the validation split of the classifier labels (dev data only; confirmed on its test split).
   rod: {aspect_min: 2.4, skip_truncated: true}
+  # v9 irregular outline flag (particles.csv "irregular", used by "shape" and the image verdict; "morph"
+  # is unchanged): not a rod, not edge-cut, circularity of the filled outline below circularity_max.
+  # A digital disc measures ~0.91. 0.84 set on the train split of the classifier labels' shape tags
+  # (dev only): 11 of 15 irregular-tagged particles, 5 of 80 compact-tagged.
+  irregular: {circularity_max: 0.84, skip_truncated: true}
+
+# v9 image-level morphology verdict (panel.json "morphology", lnpsam/morphology.py). Each tier is
+# [min count, min share]; a class reaches the highest tier whose two conditions both hold. Shares
+# are of particles not cut by the image edge; cluster uses the number of clusters and their share of
+# the particle area. Solid is never called when hollow reaches a tier. Below min_particles objects,
+# no class goes above "somewhat". Hollow cutoffs are low on purpose: cavity typing finds about half
+# of real hollows but rarely marks a solid particle hollow. Rod and irregular cutoffs were set on the
+# 54 dev panels (runs/morph_dev_v9, design/image-morphology.md): needle images show 34-70% rods
+# (background and edge-cut needles dilute the share), others at most 14% with 20+ particles;
+# compact images show up to 35% irregular, irregular ones 56-79%.
+morphology:
+  min_particles: 5
+  hollow:    {somewhat: [2, 0.08], confident: [3, 0.15], extremely: [5, 0.30]}
+  rod:       {somewhat: [2, 0.20], confident: [3, 0.30], extremely: [5, 0.45]}
+  irregular: {somewhat: [2, 0.40], confident: [3, 0.50], extremely: [5, 0.65]}
+  cluster:   {somewhat: [1, 0.25], confident: [1, 0.40], extremely: [1, 0.60]}
+  solid:     {somewhat: [3, 0.50], confident: [10, 0.70], extremely: [20, 0.85]}
