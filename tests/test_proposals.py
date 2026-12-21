@@ -1,4 +1,4 @@
-"""Tests for Step 2 proposals (spec 6)."""
+"""Tests for Step 2 proposals."""
 
 from types import SimpleNamespace
 import hashlib
@@ -48,7 +48,7 @@ def _panel(shape=(40, 50), content_box=None):
     return gray, exclusion, content, content_box
 
 
-def test_mask_generator_uses_exact_spec_parameters():
+def test_mask_generator_uses_configured_sam_parameters():
     captured = {}
 
     class FakeGenerator:

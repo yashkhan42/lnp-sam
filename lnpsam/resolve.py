@@ -1,79 +1,79 @@
-"""Step 4: Resolve (spec 8) -- give every representative mask a role and rule_id.
+"""Step 4: Resolve -- give every representative mask a role and rule_id.
 
 Input is the Step-3 :class:`lnpsam.graph.GraphResult`. The order is:
 
-1. Panel statistics (8.1): seeds, background level ``mu_bg``, particle level
+1. Panel statistics: seeds, background level ``mu_bg``, particle level
    ``mu_p`` and the normalized intensity ``rho``; reference size and ``d_min``.
-2. Per-node values (8.2): ``rho_in``, ``rho_rim``, ``pl``, ring values, ``contact``.
-3. Roots are typed with the 8.3 table; children of every ``particle`` or
-   ``aggregate`` with the 8.4 group rules and then the per-child rules. Children
-   of dropped nodes move up and are typed again (8.3 re-rooting, 8.4).
-4. Edge flags (8.5): ``truncated`` and ``touches_exclusion`` propagate from a
+2. Per-node values: ``rho_in``, ``rho_rim``, ``pl``, ring values, ``contact``.
+3. Roots are typed with the root rules; children of every ``particle`` or
+   ``aggregate`` with the group rules and then the per-child rules. Children
+   of dropped nodes move up and are typed again (re-rooting).
+4. Edge flags: ``truncated`` and ``touches_exclusion`` propagate from a
    particle to its cavity, core and spots.
 
-Nothing is deleted: every representative leaves with ``role`` and ``rule_id``
-(8.6), duplicates keep ``role = duplicate``, and C-UNRESOLVED cases are logged.
+Nothing is deleted: every representative leaves with ``role`` and ``rule_id``,
+duplicates keep ``role = duplicate``, and C-UNRESOLVED cases are logged.
 
-Interpretations where the spec is silent (all documented on the functions):
-- ``ring_free`` (8.2) does not subtract ``bg_candidate`` masks. They are the
-  background, as in 8.1 step 2; ``ring_rho`` already tells background from
+Design choices (all documented on the functions):
+- ``ring_free`` does not subtract ``bg_candidate`` masks. They are the
+  background, as in the panel statistics; ``ring_rho`` already tells background from
   particle material, and subtracting them would hide a missed particle that SAM
   merged into its background mask.
-- ``contact`` (8.2) ignores the node's own ancestors and descendants: it measures
+- ``contact`` ignores the node's own ancestors and descendants: it measures
   contact with neighbours, not with masks nested inside or around it.
-- The 8.4 rules apply to ``aggregate`` parents as well as ``particle`` parents
-  (8.3 re-rooting keeps children under aggregates, so they need typing). A child
+- The group rules apply to ``aggregate`` parents as well as ``particle`` parents
+  (re-rooting keeps children under aggregates, so they need typing). A child
   of an aggregate typed C-STACKED gets ``aggregate_id`` = that aggregate, and the
   children of a C-SPLIT node inherit its ``aggregate_id``.
 - Descendants of a ``cavity``, ``core`` or ``orphan`` are all ``spot``
   (rule ``C-SPOT-NESTED``), counted in ``n_spots`` of the owning particle.
 
-v3 amendments (LNP-SAM_MVP_SPEC_AMENDMENTS.md; each has a config switch that
+v3 changes (each has a config switch that
 restores the original rule):
-- A ``seed_polarity_check``: seeds must lie on the ``polarity_prior`` side of
-  ``mu_bg`` (8.1), so pores and background holes cannot become seeds.
-- B ``bg_rules_use: pl``: R-BGPATCH tests ``pl`` (rim included), so a particle
+- ``seed_polarity_check``: seeds must lie on the ``polarity_prior`` side of
+  ``mu_bg``, so pores and background holes cannot become seeds.
+- ``bg_rules_use: pl``: R-BGPATCH tests ``pl`` (rim included), so a particle
   with a background-level interior but a particle-level rim is not called
-  background (8.3). R-GAP keeps ``rho_in``: a gap's outline runs along its
+  background. R-GAP keeps ``rho_in``: a gap's outline runs along its
   neighbours' edges, so its rim is particle-like by construction.
-- C ``group_members_only``: C-SPLIT and C-AGG count only particle-like children
+- ``group_members_only``: C-SPLIT and C-AGG count only particle-like children
   at least ``d_min`` across (coverage too), so specks do not turn a single
   particle into an aggregate and a gap enclosed by a merged outline does not
-  block its split (8.4). After a split every child, members or not, is retyped
+  block its split. After a split every child, members or not, is retyped
   as a root.
-- D ``large_round``: a mask above ``particle.max_area_frac`` that is round and
-  solid is one particle (``R-PARTICLE-LARGE``), not an R-LARGE aggregate (8.3).
-- E ``cavity.rule: single_hole``: a particle is hollow when it has exactly one
+- ``large_round``: a mask above ``particle.max_area_frac`` that is round and
+  solid is one particle (``R-PARTICLE-LARGE``), not an R-LARGE aggregate.
+- ``cavity.rule: single_hole``: a particle is hollow when it has exactly one
   hole near its centre, of any size from ``d_min``. A hole is a child that is
   background-dark (``rho_in < rho_particle_min``) and darker than the shell by
   ``rho_margin``; overlapping masks of the same hole count once, and hole-like
   children smaller than ``d_min`` do not count. Every other hole-like child is a
-  spot (``C-HOLE-SPOT``) (8.4).
-- F ``frame_particle``: a ``bg_candidate`` that is round and solid and lies on
+  spot (``C-HOLE-SPOT``).
+- ``frame_particle``: a ``bg_candidate`` that is round and solid and lies on
   the particle side of the rest of the content (brighter on SEM, darker on TEM)
   is one particle filling the frame, not background. Its flag is cleared and
-  the Step-3 graph is rebuilt so it can parent its pore (8.1 step 0).
+  the Step-3 graph is rebuilt so it can parent its pore.
 
-v4 amendment (switch ``synth_parents``; false restores v3 exactly):
+v4 change (switch ``synth_parents``; false restores v3 exactly):
 - Background holes as aggregate parents. SAM may never propose a whole-cluster
-  mask, so C-AGG has no parent. After 8.1 (whose statistics are not
+  mask, so C-AGG has no parent. After the panel statistics (which are not
   recomputed), every hole in the unfilled mask of a node still flagged
   ``bg_candidate`` becomes a ``virtual`` node, and the Step-3 relations are
   rebuilt so the SAM masks inside it become its children. A virtual node skips
-  8.3 and is typed by C-AGG alone: ``aggregate`` (``R-SYNTH-AGG``) or
+  the root rules and is typed by C-AGG alone: ``aggregate`` (``R-SYNTH-AGG``) or
   ``rejected`` (``R-SYNTH-DROP``, children re-rooted). A hole that already lies
-  inside another mask (7.3) is not inserted. Virtual outlines are not
-  observations, so they never enter another node's ring or contact (8.2).
+  inside another mask is not inserted. Virtual outlines are not
+  observations, so they never enter another node's ring or contact.
 
-v5 amendment (switch ``verifier.enabled``; off restores v4 exactly):
+v5 change (switch ``verifier.enabled``; off restores v4 exactly):
 - A learned verifier (:mod:`lnpsam.verifier`) gives every representative mask a
   call: ``particle``, ``cluster`` or ``background``. Passed to :func:`run_resolve`
   as ``verdicts``, it replaces the hand-set particle tests; the tree (Step 3),
-  the size floor (R-SPECK) and the hole and core rules (8.4) stay.
+  the size floor (R-SPECK) and the hole and core rules stay.
 - Roots: ``background`` -> ``background`` (V-BG, children re-rooted);
   ``particle`` -> ``particle`` (V-PARTICLE); ``cluster`` -> ``aggregate``
   (V-CLUSTER). The orphan, gap, bg_patch, large and reject rules are not used.
-- Group rules (8.4) count a child as particle-like when its call is
+- Group rules count a child as particle-like when its call is
   ``particle``. Under a V-CLUSTER parent, C-SPLIT applies as usual; otherwise
   every particle child becomes a member (no count or coverage minimum), and an
   outline with no members stays an aggregate without members.
@@ -84,15 +84,15 @@ v5 amendment (switch ``verifier.enabled``; off restores v4 exactly):
   (V-CLUSTER). A C-STACKED particle the verifier calls ``background`` is
   dropped as ``rejected`` (V-CHILD-BG); its children move up.
 
-v7 amendment (switch ``bg_frame.enabled``; false restores v6 exactly):
+v7 change (switch ``bg_frame.enabled``; false restores v6 exactly):
 - R-BG-FRAME: a root that is a Step-2 background candidate, touches the panel
   border and covers more than ``bg_frame.area_frac`` of the content area is
   ``background`` (checked right after R-BG, so before R-LARGE). Fixes the
   whole-background "aggregate" on textured lab SEM substrate.
 
-v8 amendment (switches ``cavity.centre_rule`` and ``cavity.light_region.enabled``;
+v8 change (switches ``cavity.centre_rule`` and ``cavity.light_region.enabled``;
 ``true`` / ``false`` restore v7 exactly). Developed on development panels only:
-- No centre rule. The single hole (v3 E) may sit anywhere inside the particle,
+- No centre rule. The single hole (v3) may sit anywhere inside the particle,
   also against its outline (a broken SEM shell shows its cavity through the
   opening). The offset test (``delta_max``) stays only for cores.
 - C-CAVITY-LIGHT: on TEM a cavity is seen through two shell walls, so it is
@@ -107,9 +107,9 @@ v8 amendment (switches ``cavity.centre_rule`` and ``cavity.light_region.enabled`
   at least ``r_min`` of the diameter (and ``d_min``) is the cavity. It becomes a
   ``virtual`` child with role ``cavity`` (source ``intensity_cavity``), so Step 6
   measures it like any other cavity. Particles themselves are not changed. Set
-  on Yash's development TEM labels (Xiong 2017), never on the 27 panels.
+  on development TEM labels (Xiong 2017), never on the test panels.
 
-v6 amendment (switch ``dim_unsure.enabled``; false restores v5 exactly):
+v6 change (switch ``dim_unsure.enabled``; false restores v5 exactly):
 - R-DIM: a root that would be R-PARTICLE but is dim (``pl`` below
   ``dim_unsure.pl_max``), that SAM itself was unsure of (predicted IoU below
   ``dim_unsure.pred_iou_max``) and that sits on open ground (at least
@@ -145,11 +145,11 @@ SYNTH_DROP_RULE = "R-SYNTH-DROP"
 LIGHT_SOURCE = "intensity_cavity"
 LIGHT_RULE = "C-CAVITY-LIGHT"
 
-# Literal values from the spec text (not tunable thresholds).
-_BG_DILATE_PX = 2  # 8.1 step 2: dilate the union of representatives by 2 px
-_MIN_D_PX = 3.0  # 8.1 step 5: d_min is never below 3 px
-_N_SECTORS = 12  # 8.2: ring_std over 12 equal angular sectors
-_SHELL_DILATE_PX = 1  # 8.4: rho_shell subtracts the children dilated by 1 px
+# Fixed values (not tunable thresholds).
+_BG_DILATE_PX = 2  # background level: dilate the union of representatives by 2 px
+_MIN_D_PX = 3.0  # d_min is never below 3 px
+_N_SECTORS = 12  # ring_std over 12 equal angular sectors
+_SHELL_DILATE_PX = 1  # rho_shell subtracts the children dilated by 1 px
 _RHO_EPS = 1e-3  # guard against mu_p == mu_bg (division by zero in rho)
 
 _CONTAINER_ROLES = ("particle", "aggregate")
@@ -173,9 +173,9 @@ class ResolveResult:
     """Step-4 products for one panel.
 
     ``nodes`` holds every Step-3 node (duplicates included) as shallow copies
-    with ``role``, ``rule_id`` and the 8.2 values added. ``parent``/``children``
+    with ``role``, ``rule_id`` and the per-node values added. ``parent``/``children``
     describe the resolved tree; ``graph_parent`` keeps the Step-3 parent.
-    ``panel`` holds the 8.1 statistics, panel flags and role counts. ``log``
+    ``panel`` holds the panel statistics, flags and role counts. ``log``
     lists every C-UNRESOLVED case.
     """
 
@@ -221,7 +221,7 @@ def _is_set(value):
 
 
 # --------------------------------------------------------------------------- #
-# 8.1 Panel statistics
+# Panel statistics
 # --------------------------------------------------------------------------- #
 # Step-3 fields that run_graph sets; dropped before the graph is rebuilt.
 _GRAPH_FIELDS = (
@@ -231,7 +231,7 @@ _GRAPH_FIELDS = (
 
 
 def frame_particles(nodes, gray, content_mask, modality, rcfg):
-    """v3 F (8.1 step 0): ids of ``bg_candidate`` masks that are one frame-filling particle.
+    """v3: ids of ``bg_candidate`` masks that are one frame-filling particle.
 
     Step 2 flags ``bg_candidate`` by size and edge contact only, so a close-up
     particle that fills the frame qualifies. It is a particle when it is round
@@ -271,9 +271,9 @@ def _regraph_without_bg_flag(graph_result, node_ids, cfg):
 def bg_hole_nodes(reps, gray, content_mask, first_id):
     """v4: one virtual node per hole in the unfilled mask of each ``bg_candidate``.
 
-    A hole is an 8-connected component (as in 6.2.1) of
+    A hole is an 8-connected component (as in Step 2) of
     ``fill(mask) & ~mask & content_mask``; its outline is the hole,
-    hole-filled. Features follow 6.3 on the filled
+    hole-filled. Features are computed as in Step 2 on the filled
     outline. It has no SAM scores, so ``predicted_iou``, ``stability_score``
     and ``quality`` are NaN. ``binary_fill_holes`` only closes regions the mask
     encloses, so a hole never reaches the content-box edge and the full panel
@@ -295,7 +295,7 @@ def bg_hole_nodes(reps, gray, content_mask, first_id):
             hole = labels == k
             filled = ndimage.binary_fill_holes(hole)
             excl_overlap = float((filled & ~content_mask).sum() / filled.sum())
-            # 8.5: an outline that runs along clipped pixels borders the exclusion.
+            # An outline that runs along clipped pixels borders the exclusion.
             touches_exclusion = excl_overlap > 0.0 or bool(
                 (ndimage.binary_dilation(filled, structure=proposals_mod._EIGHT_CONNECTED) & clipped).any()
             )
@@ -329,7 +329,7 @@ def insert_synth_parents(graph_result, reps, gray, content_mask, cfg):
 
     Returns the rebuilt graph and its counts for resolve.json. A virtual node
     is only ever a root, so a hole that the rebuilt graph puts inside another
-    mask (7.3: a SAM mask, or a larger hole of another background mask) is not
+    mask (a SAM mask, or a larger hole of another background mask) is not
     inserted; that mask already encloses it.
     """
     first_id = max((n["node_id"] for n in graph_result.nodes), default=-1) + 1
@@ -361,9 +361,9 @@ def _select_seeds(reps, seed_cfg, content_area):
 
 
 def panel_statistics(reps, gray, content_mask, modality, nm_per_px, rcfg):
-    """Spec 8.1: seeds, ``mu_bg``, ``mu_p``, ``d_ref`` and ``d_min``.
+    """Seeds, ``mu_bg``, ``mu_p``, ``d_ref`` and ``d_min``.
 
-    ``mu_bg`` is computed before the seeds because v3 A filters seeds by which
+    ``mu_bg`` is computed before the seeds because v3 filters seeds by which
     side of the background they lie on; ``mu_bg`` itself never uses seeds.
     """
     content_area = int(content_mask.sum())
@@ -388,7 +388,7 @@ def panel_statistics(reps, gray, content_mask, modality, nm_per_px, rcfg):
         flags.append("DENSE_PANEL")
 
     def on_particle_side(nodes):
-        # v3 A: a seed must be on the polarity_prior side of the background.
+        # v3: a seed must be on the polarity_prior side of the background.
         if not rcfg.get("seed_polarity_check", False):
             return nodes
         return [n for n in nodes if polarity * (float(gray[n["filled"]].mean()) - mu_bg) > 0]
@@ -446,10 +446,10 @@ def panel_statistics(reps, gray, content_mask, modality, nm_per_px, rcfg):
 
 
 # --------------------------------------------------------------------------- #
-# 8.2 Per-node values
+# Per-node values
 # --------------------------------------------------------------------------- #
 def _tree_relatives(reps):
-    """Graph ancestors and descendants of each representative (8.2 contact)."""
+    """Graph ancestors and descendants of each representative (for ``contact``)."""
     by_id = {n["node_id"]: n for n in reps}
     relatives = {nid: set() for nid in by_id}
     for nid, node in by_id.items():
@@ -462,7 +462,7 @@ def _tree_relatives(reps):
 
 
 def node_values(reps, gray, content_mask, stats, rcfg, adjacent_px):
-    """Spec 8.2: add ``rho_in``, ``rho_rim``, ``pl``, ring values and ``contact``."""
+    """Add ``rho_in``, ``rho_rim``, ``pl``, ring values and ``contact``."""
     mu_bg, mu_p = stats["mu_bg"], stats["mu_p"]
 
     def rho(pixels):
@@ -536,10 +536,10 @@ def node_values(reps, gray, content_mask, stats, rcfg, adjacent_px):
 
 
 # --------------------------------------------------------------------------- #
-# 8.3-8.4 Rules
+# Root, group and per-child rules
 # --------------------------------------------------------------------------- #
 def root_rule(n, stats, rcfg):
-    """Spec 8.3 root table; the first matching rule wins. Returns (role, rule_id)."""
+    """Root table; the first matching rule wins. Returns (role, rule_id)."""
     content_area = stats["content_area"]
     orphan, part = rcfg["orphan"], rcfg["particle"]
     if n["bg_candidate"] and n["rho_in"] <= rcfg["rho_bg_max"]:
@@ -556,7 +556,7 @@ def root_rule(n, stats, rcfg):
     ):
         return "orphan", "R-ORPHAN"
     # R-GAP keeps rho_in: a gap's outline borrows its neighbours' edges, so its
-    # rim looks particle-like. v3 B applies to R-BGPATCH only.
+    # rim looks particle-like. v3 applies to R-BGPATCH only.
     if n["rho_in"] <= rcfg["rho_bg_max"] and n["contact"] >= rcfg["gap_contact_min"]:
         return "gap", "R-GAP"
     if n[rcfg.get("bg_rules_use", "rho_in")] <= rcfg["rho_bg_max"]:
@@ -569,7 +569,7 @@ def root_rule(n, stats, rcfg):
                 and n["circularity"] >= big["circularity"]
                 and n["solidity"] >= big["solidity"]
             ):
-                return "particle", "R-PARTICLE-LARGE"  # v3 D
+                return "particle", "R-PARTICLE-LARGE"  # v3
             return "aggregate", "R-LARGE"
         if n["edge_contrast"] >= part["edge_min"] and n["quality"] >= part["quality_min"]:
             if dim_and_unsure(n, rcfg):
@@ -623,7 +623,7 @@ def _inscribed_frac(n):
 def light_region(p, gray, stats, lcfg, d_min):
     """v8 C-CAVITY-LIGHT: the one region inside ``p`` lighter than its shell.
 
-    ``rho`` (8.1: ``1`` = particle level, ``0`` = background on either modality)
+    ``rho`` (``1`` = particle level, ``0`` = background on either modality)
     is smoothed inside the particle. Enclosed means every path from the region to
     the particle outline climbs over darker material: the grayscale hole fill
     of ``rho`` (reconstruction by erosion from the outline) minus ``rho`` is the
@@ -825,7 +825,7 @@ class _Resolver:
             n = self.by_id[self.queue.popleft()]
             n["parent"] = None
             if n.get("virtual", False):
-                self.type_virtual(n)  # v4: skips 8.3
+                self.type_virtual(n)  # v4: skips the root rules
                 continue
             v = self.verdict(n)
             if v is not None:
@@ -841,7 +841,7 @@ class _Resolver:
                 self.nested_spots(n, owner=n)
             elif role in _DROPPED_ROOT_ROLES:
                 # Re-rooting: a root has no particle/aggregate ancestor, so its
-                # children become roots and are typed with the 8.3 table.
+                # children become roots and are typed with the root rules.
                 for cid in self.kids[n["node_id"]]:
                     self.queue.append(cid)
                 self.kids[n["node_id"]] = []
@@ -869,13 +869,13 @@ class _Resolver:
         return self.rho(self.gray[y0:y1, x0:x1][shell])
 
     def group(self, p, children):
-        """8.4 group of ``p``'s children: ``(members, group, coverage)``."""
+        """Group of ``p``'s children: ``(members, group, coverage)``."""
         for c in children:
             c["r"], c["delta"] = self.geometry(p, c)
 
         members = [c for c in children if self.plike(c)]
         if self.rcfg.get("group_members_only", False):
-            # v3 C: the group rules see only particle-sized, particle-like
+            # v3: the group rules see only particle-sized, particle-like
             # children. A gap enclosed by a merged outline, or a speck, neither
             # counts toward C-SPLIT/C-AGG nor blocks them.
             members = [c for c in members if c["eqdiam"] >= self.stats["d_min"]]
@@ -901,9 +901,9 @@ class _Resolver:
         return [c for c in children if c not in members]
 
     def type_virtual(self, v):
-        """v4: a virtual parent is typed by C-AGG alone (no 8.3, no C-SPLIT).
+        """v4: a virtual parent is typed by C-AGG alone (no root rules, no C-SPLIT).
 
-        Otherwise it is dropped and its children become roots (8.3 re-rooting).
+        Otherwise it is dropped and its children become roots (re-rooting).
         """
         vid = v["node_id"]
         children = [self.by_id[c] for c in self.kids[vid]]
@@ -918,7 +918,7 @@ class _Resolver:
         self.kids[vid] = []
 
     def type_children(self, p):
-        """Spec 8.4 on a particle or aggregate ``p``: group rules, then each child."""
+        """On a particle or aggregate ``p``: group rules, then each child."""
         pid = p["node_id"]
         children = [self.by_id[c] for c in self.kids[pid]]
         if not children:
@@ -979,7 +979,7 @@ class _Resolver:
         )
 
     def hole_cavity(self, children, rho_shell):
-        """v3 E: the cavity is the one hole near the centre, else ``None``.
+        """v3: the cavity is the one hole near the centre, else ``None``.
 
         SAM often outlines one hole with several overlapping masks, so
         overlapping hole masks form one hole; the largest mask represents it.
@@ -1006,7 +1006,7 @@ class _Resolver:
         return None
 
     def child_rule(self, p, c, is_dominant, rho_shell, cavity_id=None):
-        """Spec 8.4 per-child table; the first matching rule wins."""
+        """Per-child table; the first matching rule wins."""
         cav, st = self.rcfg["cavity"], self.rcfg["stacked"]
         r, delta = c["r"], c["delta"]
         if self.single_hole():
@@ -1040,7 +1040,7 @@ class _Resolver:
         pending = list(remaining)
         for c in pending:
             c["r"], c["delta"] = self.geometry(p, c)
-        # The cavity is chosen once, from the direct children (v3 E); masks that
+        # The cavity is chosen once, from the direct children (v3); masks that
         # move up later are never a second cavity.
         cavity_id = self.hole_cavity(pending, rho_shell) if self.single_hole() else None
         while pending:
@@ -1106,7 +1106,7 @@ class _Resolver:
             owner["n_spots"] += 1
             stack.extend(self.kids[d["node_id"]])
 
-    # ---- 8.5 ----------------------------------------------------------------
+    # ---- Edge flags ---------------------------------------------------------
     def edge_flags(self):
         for n in self.by_id.values():
             n["truncated"] = bool(n["role"] == "particle" and n["touches_border"])
@@ -1125,7 +1125,7 @@ class _Resolver:
 
     def finish(self):
         for n in self.by_id.values():
-            if n["role"] is None:  # defensive: keep, never drop silently (4.4)
+            if n["role"] is None:  # defensive: keep, never drop silently
                 self.set_role(n, "unresolved", "C-UNRESOLVED")
                 self.log.append(f"node {n['node_id']} was not reached by any rule")
             if n["role"] != "particle":
@@ -1138,11 +1138,11 @@ class _Resolver:
 # Entry point
 # --------------------------------------------------------------------------- #
 def run_resolve(graph_result, gray, content_mask, modality, nm_per_px, cfg, verdicts=None):
-    """Resolve one panel (spec 8). Returns a :class:`ResolveResult`.
+    """Resolve one panel. Returns a :class:`ResolveResult`.
 
     ``gray`` and ``content_mask`` are full-panel arrays (``content_mask`` =
-    content box minus the Step-1 exclusion, spec 5.6). ``nm_per_px`` is
-    ``None``/NaN when uncalibrated; it only sets ``d_min`` (8.1 step 5).
+    content box minus the Step-1 exclusion). ``nm_per_px`` is
+    ``None``/NaN when uncalibrated; it only sets ``d_min``.
     ``verdicts`` (v5) maps representative node ids to the verifier's call
     (``particle``, ``cluster`` or ``background``); ``None`` keeps the v4 rules.
     """
@@ -1153,8 +1153,8 @@ def run_resolve(graph_result, gray, content_mask, modality, nm_per_px, cfg, verd
     if modality not in rcfg["polarity_prior"]:
         raise ValueError(f"modality must be one of {list(rcfg['polarity_prior'])}, got {modality!r}")
 
-    # v3 F: a frame-filling particle is not background. bg_candidate masks are
-    # never parents (7.3), so the graph is rebuilt to let it parent its pore.
+    # v3: a frame-filling particle is not background. bg_candidate masks are
+    # never parents, so the graph is rebuilt to let it parent its pore.
     frame_ids = frame_particles(graph_result.nodes, gray, content_mask, modality, rcfg)
     if frame_ids:
         graph_result = _regraph_without_bg_flag(graph_result, set(frame_ids), cfg)
@@ -1164,7 +1164,7 @@ def run_resolve(graph_result, gray, content_mask, modality, nm_per_px, cfg, verd
     if frame_ids:
         stats["flags"].append("FRAME_PARTICLE")
 
-    # v4: background holes become virtual parents after 8.1, whose statistics
+    # v4: background holes become virtual parents after the panel statistics, which
     # stay as computed on the original graph.
     synth = None
     if rcfg.get("synth_parents", False):
@@ -1222,7 +1222,7 @@ _TABLE_COLUMNS = (
 
 
 def roles_table(result):
-    """One row per node with its role, rule and the 8.2/8.4 values (for review)."""
+    """One row per node with its role, rule and the per-node and group values (for review)."""
     rows = []
     for n in result.nodes:
         row = {col: n.get(col) for col in _TABLE_COLUMNS}

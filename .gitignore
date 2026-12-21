@@ -1,44 +1,19 @@
-# Environments
+# Python environments and caches
 .venv/
-.venv-figs/
+.venv-*/
 __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
 .env
 
-# Run outputs (regenerate with the pipeline / HPC jobs), except the frozen classifier used by --verifier
+# Run outputs, except the frozen classifier that --verifier loads
 runs/*
 !runs/verifier_classifier_v2/
 !runs/verifier_classifier_v3/
-04_npsam_hpc/
 
-# Model weights (large; download separately per spec 4.1)
+# SAM model weights (downloaded separately, see README)
 *.pth
 
-# Third-party material (journal figure panels, papers): copyrighted, not ours to redistribute
-02_panels/
-02_panels_newtest/
-more images/
-chemrxiv-2023-k73qz-v2.pdf
-
-# Unpublished lab SEM data
-lab_generated_sem/
-data/manifest_lab_sem.csv
-data/manifest_lab_shapes.csv
-data/manifest_lab_sem_validation.csv
-data/excluded_panels.csv
-
-# Internal spec / planning docs
-*_SPEC*.md
-LNP-SAM_FIGURES_SPEC.md
-
-# OS
+# OS files
 .DS_Store
-
-# Personal TTU HPCC tooling (eRaider username, cluster paths)
-hpc/
-hpc_check.py
-runs.zip
-.tmp_stage/
-output/

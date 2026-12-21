@@ -1,4 +1,4 @@
-"""Toy panels shared by the Step-4 and Step-6 tests (spec 11).
+"""Toy panels shared by the Step-4 and Step-6 tests.
 
 TEM-like: background 0.8, particle 0.3, cavity 0.6, plus light noise. Masks go
 through the real Step-2 post-processing, Step-3 graph and Step-4 resolve, so
@@ -17,7 +17,7 @@ CFG = lnp_io.load_config("config.yaml")
 SHAPE = (200, 200)
 BG, PARTICLE, CAVITY = 0.8, 0.3, 0.6
 
-# Three isolated solid disks so every panel has confident seeds (8.1).
+# Three isolated solid disks so every panel has confident seeds.
 SEED_CENTERS = [(170, 30), (170, 80), (170, 130)]
 SEED_R = 12
 
@@ -70,7 +70,7 @@ def build_panel(draw, masks, with_seeds=True, seed=0, cfg=CFG, nm_per_px=None):
     graph_result = graph.run_graph(nodes, cfg)
     result = resolve.run_resolve(graph_result, gray, content_mask, "TEM", nm_per_px, cfg)
 
-    # 8.6: every node has a role and a rule_id.
+    # Every node has a role and a rule_id.
     for n in result.nodes:
         assert n["role"] in resolve.ROLES
         assert n["rule_id"]

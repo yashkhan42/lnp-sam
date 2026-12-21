@@ -129,7 +129,7 @@ def test_steps_1_to_6_write_outputs_and_skip_sam_on_rerun(tmp_path, monkeypatch)
     # v4: the particle is a hole in the background mask; one member, so C-AGG drops it.
     assert set(nodes.loc[nodes["virtual"], "rule_id"]) == {"R-SYNTH-DROP"}
 
-    # Final results (measure/, spec 10 v3): only what is reported.
+    # Final results (measure/): only what is reported.
     measure = out_dir / "measure"
     for name in ("particles.csv", "panel.json", "particles.tif", "overlay.png", "overlay_ids.png",
                  "overlay_classes.png"):

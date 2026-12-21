@@ -1,4 +1,4 @@
-"""Tests for Step 3 relation graph (spec 7)."""
+"""Tests for Step 3 relation graph."""
 
 import numpy as np
 

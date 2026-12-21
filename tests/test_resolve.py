@@ -1,6 +1,6 @@
-"""Tests for Step 4 Resolve (spec 8, 11).
+"""Tests for Step 4 Resolve.
 
-Toy TEM-like panels (background 0.8, particle 0.3, cavity 0.6, spec 11) with
+Toy TEM-like panels (background 0.8, particle 0.3, cavity 0.6) with
 hand-built masks. Nodes go through the real Step-2 post-processing and Step-3
 graph, so features and relations are computed exactly as in the pipeline.
 """
@@ -33,7 +33,7 @@ def test_seeds_set_panel_levels():
 
 
 def test_hollow_particle_outer_cavity_center_dot():
-    """Spec 11: outer mask, cavity mask, center dot -> 1 particle, 1 cavity, 1 spot."""
+    """Outer mask, cavity mask, center dot -> 1 particle, 1 cavity, 1 spot."""
     outer, cav, dot = _disk((60, 60), 30), _disk((60, 60), 18), _disk((60, 60), 4)
     result, ids = _panel([(outer, PARTICLE), (cav, CAVITY), (dot, PARTICLE)], [outer, cav, dot])
     assert _roles(result, ids) == ["particle", "cavity", "spot"]
@@ -44,7 +44,7 @@ def test_hollow_particle_outer_cavity_center_dot():
 
 
 def test_three_touching_disks_and_gap():
-    """Spec 11: three touching disks plus the gap between them -> 3 particle, 1 gap."""
+    """Three touching disks plus the gap between them -> 3 particle, 1 gap."""
     r = 25
     centers = [(60, 60), (60, 108), (60 + 41.6, 84)]  # pairwise ~48 px < 2r: touching
     disks = [_disk(c, r) for c in centers]
@@ -58,7 +58,7 @@ def test_three_touching_disks_and_gap():
 
 
 def test_border_cut_particle_with_pore():
-    """Spec 11: particle cut by the border keeps its pore as cavity/spot, not a particle."""
+    """Particle cut by the border keeps its pore as cavity/spot, not a particle."""
     outer, pore = _disk((60, 10), 30), _disk((60, 18), 8)
     result, ids = _panel([(outer, PARTICLE), (pore, CAVITY)], [outer, pore])
     nodes = _by_id(result)
@@ -66,12 +66,12 @@ def test_border_cut_particle_with_pore():
     assert particle["role"] == "particle"
     assert particle["truncated"] is True
     assert pore_node["role"] in ("cavity", "spot")
-    assert pore_node["truncated"] is True  # 8.5: flags propagate to cavity/spot
+    assert pore_node["truncated"] is True  # Flags propagate to cavity/spot
     assert result.panel["n_truncated"] == 1
 
 
 def test_orphan_cavity_when_only_cavity_mask_given():
-    """Spec 11: hollow particle drawn, only the cavity mask given -> orphan (cavity)."""
+    """Hollow particle drawn, only the cavity mask given -> orphan (cavity)."""
     outer, cav = _disk((60, 60), 30), _disk((60, 60), 18)
     result, ids = _panel([(outer, PARTICLE), (cav, CAVITY)], [cav])
     node = _by_id(result)[ids[0]]
@@ -80,7 +80,7 @@ def test_orphan_cavity_when_only_cavity_mask_given():
 
 
 def test_dumbbell_is_merged_into_two_particles():
-    """Spec 11: dumbbell mask containing two disk masks -> merged parent, 2 particles."""
+    """Dumbbell mask containing two disk masks -> merged parent, 2 particles."""
     a, b = _disk((60, 50), 22), _disk((60, 90), 22)
     dumbbell = a | b
     result, ids = _panel([(dumbbell, PARTICLE)], [dumbbell, a, b])
@@ -92,7 +92,7 @@ def test_dumbbell_is_merged_into_two_particles():
 
 
 def test_blob_with_five_disks_is_aggregate():
-    """Spec 11: blob containing 5 disk masks -> aggregate with 5 member particles."""
+    """Blob containing 5 disk masks -> aggregate with 5 member particles."""
     centers = [(50, 50), (50, 85), (50, 120), (85, 67), (85, 102)]
     disks = [_disk(c, 16) for c in centers]
     blob = np.logical_or.reduce([_disk(c, 19) for c in centers])
@@ -106,7 +106,7 @@ def test_blob_with_five_disks_is_aggregate():
 
 
 def test_iou_duplicate_keeps_duplicate_role():
-    """Spec 11: two masks with IoU 0.9 -> one representative, one duplicate."""
+    """Two masks with IoU 0.9 -> one representative, one duplicate."""
     a = _disk((60, 60), 25)
     b = np.roll(a, 1, axis=1)
     result, ids = _panel([(a, PARTICLE)], [a, b])
@@ -144,7 +144,7 @@ def test_calibrated_d_min_uses_min_particle_nm():
 
 
 # --------------------------------------------------------------------------- #
-# v3 amendments (each also checked with its switch restoring the original rule)
+# v3 changes (each also checked with its switch restoring the original rule)
 # --------------------------------------------------------------------------- #
 def _hollow(hole_centers, hole_r=5, outer_r=30, center=(60, 60)):
     outer = _disk(center, outer_r)
@@ -154,7 +154,7 @@ def _hollow(hole_centers, hole_r=5, outer_r=30, center=(60, 60)):
 
 
 def test_single_small_centred_hole_is_cavity():
-    """v3 E: one hole near the centre makes the particle hollow, whatever its size."""
+    """v3: one hole near the centre makes the particle hollow, whatever its size."""
     draw, masks = _hollow([(61, 61)])  # hole diameter ~0.17 of the particle's
     result, ids = _panel(draw, masks)
     assert _roles(result, ids) == ["particle", "cavity"]
@@ -163,7 +163,7 @@ def test_single_small_centred_hole_is_cavity():
 
 
 def test_two_holes_are_spots():
-    """v3 E: more than one hole -> no cavity; every hole is a spot."""
+    """v3: more than one hole -> no cavity; every hole is a spot."""
     draw, masks = _hollow([(60, 50), (60, 70)])
     result, ids = _panel(draw, masks)
     assert _roles(result, ids) == ["particle", "spot", "spot"]
@@ -193,7 +193,7 @@ def test_overlapping_masks_of_one_hole_count_once():
 
 
 def test_seed_polarity_check_rejects_background_holes():
-    """v3 A: bright round holes are not seeds on a TEM panel (particles are dark)."""
+    """v3: bright round holes are not seeds on a TEM panel (particles are dark)."""
     holes = [_disk((40, x), 12) for x in (40, 90, 140)]
     gray_draw = [(h, 0.97) for h in holes]
     result, ids = _panel(gray_draw, holes)
@@ -204,7 +204,7 @@ def test_seed_polarity_check_rejects_background_holes():
 
 
 def test_rim_dark_particle_with_background_interior_is_particle():
-    """v3 B: R-BGPATCH tests pl, so a dark rim with a light interior is a particle."""
+    """v3: R-BGPATCH tests pl, so a dark rim with a light interior is a particle."""
     outer, inner = _disk((60, 60), 30), _disk((60, 60), 25)
     draw = [(outer, PARTICLE), (inner, BG)]
     result, ids = _panel(draw, [outer])
@@ -216,7 +216,7 @@ def test_rim_dark_particle_with_background_interior_is_particle():
 
 
 def test_specks_are_not_aggregate_members():
-    """v3 C: one particle-sized child plus specks is not an aggregate."""
+    """v3: one particle-sized child plus specks is not an aggregate."""
     outer, inner = _disk((60, 60), 30), _disk((60, 60), 20)
     specks = []
     for y, x in ((40, 75), (78, 45)):
@@ -231,7 +231,7 @@ def test_specks_are_not_aggregate_members():
 
 
 def test_large_round_mask_is_one_particle():
-    """v3 D: a round solid mask above particle.max_area_frac is a particle."""
+    """v3: a round solid mask above particle.max_area_frac is a particle."""
     big = _disk((70, 100), 62)  # area ~12k px > 25% of the 200x200 panel
     result, ids = _panel([(big, PARTICLE)], [big])
     node = _by_id(result)[ids[0]]
@@ -241,7 +241,7 @@ def test_large_round_mask_is_one_particle():
 
 
 def test_speck_sized_hole_does_not_block_cavity():
-    """v3 E: hole-like specks smaller than d_min are spots, not a second hole."""
+    """v3: hole-like specks smaller than d_min are spots, not a second hole."""
     draw, masks = _hollow([(61, 61)])
     speck = np.zeros(SHAPE, dtype=bool)
     speck[50:52, 72:74] = True  # 4 px, eqdiam 2.3 < d_min
@@ -250,7 +250,7 @@ def test_speck_sized_hole_does_not_block_cavity():
 
 
 def test_particle_bright_centre_is_not_a_hole():
-    """v3 E: a centre darker than the rim but still particle-bright is not a hole.
+    """v3: a centre darker than the rim but still particle-bright is not a hole.
 
     (SEM edge brightening makes solid spheres look like this.) The original
     size rule calls it a cavity.
@@ -264,7 +264,7 @@ def test_particle_bright_centre_is_not_a_hole():
 
 
 def test_gap_inside_merged_outline_does_not_block_split():
-    """v3 C: a gap enclosed by a merged outline is not a child that blocks C-SPLIT."""
+    """v3: a gap enclosed by a merged outline is not a child that blocks C-SPLIT."""
     a, b = _disk((60, 50), 22), _disk((60, 90), 22)
     waist = np.zeros(SHAPE, dtype=bool)
     waist[48:72, 66:74] = True
@@ -279,7 +279,7 @@ def test_gap_inside_merged_outline_does_not_block_split():
 
 
 def test_frame_filling_particle_is_not_background():
-    """v3 F: a round particle filling the frame (Step 2 flags it bg_candidate) is a
+    """v3: a round particle filling the frame (Step 2 flags it bg_candidate) is a
     truncated particle, and the rebuilt graph lets it own its pore."""
     big = _disk((115, 120), 95)  # touches the bottom and right edges; > 25% of the panel
     pore = _disk((115, 115), 12)

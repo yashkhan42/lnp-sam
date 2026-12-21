@@ -11,7 +11,7 @@ cleanup:
   bar_dark: 0.15
   bar_min_len_frac: 0.03      # of panel width
   bar_max_thick_frac: 0.04    # of panel height (3 px minimum allowed)
-  bar_min_thick: 3            # min bar thickness px; drops thin particle-rim streaks (LNP-SAM tuning of 5.3)
+  bar_min_thick: 3            # min bar thickness px; drops thin particle-rim streaks
   bar_min_aspect: 6
   bar_flat_std_max: 0.03      # drawn bars are flat along their length
   annot_box_fill_min: 0.90
@@ -19,39 +19,39 @@ cleanup:
   nm_per_px_range: [0.05, 200]
   inpaint_radius: 5
 
-  # --- LNP-SAM v2 cleanup amendments (see LNP-SAM_MVP_SPEC_AMENDMENTS.md) ---
-  fill_method: texture         # A1: 'texture' (inpaint + matched background noise) | 'telea'
-  fill_noise_scale: 1.0        # A1: multiplier on the estimated background-noise sigma
-  bar_exclude_scope: furniture # A3: which detected bars enter the exclusion mask: 'furniture' | 'all'
-  annot_ocr_pure_bright: 0.90  # A2: an OCR-anchored label patch is pure-bright above this
-  annot_ocr_pure_dark: 0.15    # A2: ...or pure-dark below this
-  annot_grow_pad_frac: 0.7     # A2: bounded grow window = OCR box padded by this * box size
-  annot_grow_area_mult: 8      # A2: reject grown region if area > this * OCR-box area (fall back to padded box)
-  annot_dilate_px: 2           # A2: dilation of an accepted annotation box
+  # --- v2 cleanup additions ---
+  fill_method: texture         # 'texture' (inpaint + matched background noise) | 'telea'
+  fill_noise_scale: 1.0        # Multiplier on the estimated background-noise sigma
+  bar_exclude_scope: furniture # Which detected bars enter the exclusion mask: 'furniture' | 'all'
+  annot_ocr_pure_bright: 0.90  # An OCR-anchored label patch is pure-bright above this
+  annot_ocr_pure_dark: 0.15    # ...or pure-dark below this
+  annot_grow_pad_frac: 0.7     # Bounded grow window = OCR box padded by this * box size
+  annot_grow_area_mult: 8      # Reject grown region if area > this * OCR-box area (fall back to padded box)
+  annot_dilate_px: 2           # Dilation of an accepted annotation box
 
-  # --- v5 calibration amendment: remove both lines to restore the original pairing ---
+  # --- v5 calibration change: remove both lines to restore the original pairing ---
   bar_edge_contrast: 0.25      # a calibration bar must differ from the rows above and below it (drops white info-bar strips)
   cal_thin_bars: true          # also look for 1-2 px scale bars in the rows around each scale label (Zeiss info bars)
   cal_bar_max_len_frac: 0.9    # a line spanning >= 90% of the panel width is a frame line, not a scale bar
   cal_label_bar_thick: 1.5     # near a scale label, a bar may be up to 1.5x the label height thick (thick bars in small crops)
   cal_label_bar_min_aspect: 4  # near a scale label, length/thickness may be as low as 4
   exclude_databar: true        # exclude an instrument data bar whole: from its full-width frame line to the panel edge
-  burn_bar_pure_bright: 0.95   # A3: burned-in bar near-saturation (bright)
-  burn_bar_pure_dark: 0.05     # A3: burned-in bar near-saturation (dark)
-  burn_bar_std_max: 0.02       # A3: burned-in bars are ultra-flat along their length
-  burn_bar_edge_frac: 0.20     # A3: burned-in bars lie within this fraction of an image edge
-  burn_bar_max_thick_frac: 0.12 # A3: burned-in bars may be thicker than imaged particle rims
-  burn_bar_min_len_frac: 0.03  # A3: of panel width
-  burn_bar_min_thick: 3        # A3: a burned-in bar is a solid block, not a 1-px streak
-  burn_bar_contrast_min: 0.20  # A3: bar must contrast with the rows just above/below (rejects dark particle interiors)
-  bar_length_method: extent    # A4: 'extent' (full drawn width incl. serifs/anti-aliasing) | 'median' (original 5.3 step 3)
-  bar_dilate_px: 5             # A4: exclusion dilation around bars (removes faint seam lines)
-  geom_label_boxes: true       # A6: detect filled bright/dark label boxes without OCR (catches boxes OCR misses)
-  annot_box_area_min_frac: 0.002 # A6: min label-box area (fraction of panel) to avoid specks
+  burn_bar_pure_bright: 0.95   # Burned-in bar near-saturation (bright)
+  burn_bar_pure_dark: 0.05     # Burned-in bar near-saturation (dark)
+  burn_bar_std_max: 0.02       # Burned-in bars are ultra-flat along their length
+  burn_bar_edge_frac: 0.20     # Burned-in bars lie within this fraction of an image edge
+  burn_bar_max_thick_frac: 0.12 # Burned-in bars may be thicker than imaged particle rims
+  burn_bar_min_len_frac: 0.03  # Of panel width
+  burn_bar_min_thick: 3        # A burned-in bar is a solid block, not a 1-px streak
+  burn_bar_contrast_min: 0.20  # Bar must contrast with the rows just above/below (rejects dark particle interiors)
+  bar_length_method: extent    # 'extent' (full drawn width incl. serifs/anti-aliasing) | 'median' (original method)
+  bar_dilate_px: 5             # Exclusion dilation around bars (removes faint seam lines)
+  geom_label_boxes: true       # Detect filled bright/dark label boxes without OCR (catches boxes OCR misses)
+  annot_box_area_min_frac: 0.002 # Min label-box area (fraction of panel) to avoid specks
 
 sam:
   checkpoint: sam_vit_b_01ec64.pth
-  checkpoint_sha256: ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912 # measured on TTU HPC; identifies the model in the cache key
+  checkpoint_sha256: ec2df62732614e57411cdcf32a23ffdf28910380d03139ee0f4fcbe91eb8c912 # SHA-256 of Meta's released checkpoint; identifies the model in the cache key
   points_per_side: 64
   points_per_batch: 128
   pred_iou_thresh: 0.80       # NP-SAM: 0.88
@@ -71,8 +71,8 @@ resolve:
   seed: {solidity: 0.90, circularity: 0.75, quality: 0.85, min_d_px: 6, max_area_frac: 0.10, min_count: 3}
   seed_relaxed: {circularity: 0.60, quality: 0.75}
   polarity_prior: {TEM: -1, SEM: 1}   # -1: particles darker than background
-  seed_polarity_check: true   # 8.1 (v3 A): seeds must lie on the polarity_prior side of mu_bg
-  bg_rules_use: pl            # 8.3 (v3 B): R-BGPATCH tests 'pl' (rim included) | 'rho_in' (original)
+  seed_polarity_check: true   # v3: seeds must lie on the polarity_prior side of mu_bg
+  bg_rules_use: pl            # v3: R-BGPATCH tests 'pl' (rim included) | 'rho_in' (original)
   dense_bg_min_frac: 0.05
   rho_bg_max: 0.35
   rho_particle_min: 0.50
@@ -81,17 +81,17 @@ resolve:
   gap_contact_min: 0.50
   orphan: {circularity: 0.70, ring_free_min: 0.50, ring_rho_min: 0.60, ring_std_max: 0.25}
   particle: {edge_min: 0.25, quality_min: 0.70, max_area_frac: 0.25}
-  bg_frame: {enabled: true, area_frac: 0.5}  # 8.3 (v7): border-touching bg_candidate over half the content -> background (R-BG-FRAME); false = v6
-  dim_unsure: {enabled: true, pl_max: 0.70, pred_iou_max: 0.88, ring_free_min: 0.70}  # 8.3 (v6): dim, isolated outline SAM is unsure of -> background (R-DIM); false = v5
-  large_round: {enabled: true, circularity: 0.75, solidity: 0.90}  # 8.3 (v3 D): large round solid mask -> particle, not R-LARGE
-  frame_particle: true        # 8.1 (v3 F): round solid bg_candidate on the particle side is a particle, not background
-  synth_parents: true         # 8.4 (v4): holes in a bg_candidate mask become virtual parents typed by C-AGG alone (false = v3)
-  min_particle_nm: 10         # PI to confirm
+  bg_frame: {enabled: true, area_frac: 0.5}  # v7: border-touching bg_candidate over half the content -> background (R-BG-FRAME); false = v6
+  dim_unsure: {enabled: true, pl_max: 0.70, pred_iou_max: 0.88, ring_free_min: 0.70}  # v6: dim, isolated outline SAM is unsure of -> background (R-DIM); false = v5
+  large_round: {enabled: true, circularity: 0.75, solidity: 0.90}  # v3: large round solid mask -> particle, not R-LARGE
+  frame_particle: true        # v3: round solid bg_candidate on the particle side is a particle, not background
+  synth_parents: true         # v4: holes in a bg_candidate mask become virtual parents typed by C-AGG alone (false = v3)
+  min_particle_nm: 10         # size floor (nm) on calibrated panels
   speck_rel_d: 0.20           # used when uncalibrated
   split: {max_children: 3, r_min: 0.45, coverage_min: 0.70}
   aggregate: {min_children: 3, coverage_min: 0.40}
-  group_members_only: true    # 8.4 (v3 C): C-SPLIT/C-AGG count only particle-like children >= d_min
-  cavity:                     # 8.4 (v3 E): rule 'single_hole' | 'size' (original)
+  group_members_only: true    # v3: C-SPLIT/C-AGG count only particle-like children >= d_min
+  cavity:                     # v3: rule 'single_hole' | 'size' (original)
     rule: single_hole
     r_min: 0.25
     r_max: 0.95
@@ -107,7 +107,7 @@ resolve:
       margin: 0.15            # cavity depth (rho climb to the outline) >= margin * dark level
       r_min: 0.15             # cavity diameter >= r_min * particle diameter (and >= d_min)
       r_max: 0.9
-      single: true            # two or more separate light regions: no cavity (as v3 E for holes)
+      single: true            # two or more separate light regions: no cavity (as for holes)
       min_particle_px: 20     # particles smaller than this, or thinner, are not tried
       min_inscribed_frac: 0.6 # inscribed circle / eqdiam: disc 1, half disc 0.7, sliver 0.4
       min_solidity: 0.9       # merged pairs and masks leaking into gaps are not tried
@@ -128,7 +128,7 @@ verifier:                     # v5: learned particle / cluster / background call
   device: cpu                 # DINOv2 device; cpu reproduces the training vectors
   batch_size: 32
 
-recover:                      # step 5 (spec 9): deferred in v3, not used by the MVP
+recover:                      # Step 5: deferred; these settings are not used
   box_scales: [1.6, 2.2]
   contain_min: 0.90
   circularity_min: 0.70
@@ -153,7 +153,7 @@ measure:
 # the particle area. Solid is never called when hollow reaches a tier. Below min_particles objects,
 # no class goes above "somewhat". Hollow cutoffs are low on purpose: cavity typing finds about half
 # of real hollows but rarely marks a solid particle hollow. Rod and irregular cutoffs were set on the
-# 54 dev panels (runs/morph_dev_v9, design/image-morphology.md): needle images show 34-70% rods
+# 54 development panels: needle images show 34-70% rods
 # (background and edge-cut needles dilute the share), others at most 14% with 20+ particles;
 # compact images show up to 35% irregular, irregular ones 56-79%.
 morphology:

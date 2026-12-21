@@ -1,10 +1,10 @@
-"""CLI entry point (spec 4.2).
+"""CLI entry point.
 
     python -m lnpsam.run --manifest data/manifest.csv --config config.yaml --out runs/<name>
 
-This runs Step 1 (Cleanup, spec 5), Step 2 (Proposals, spec 6), Step 3
-(Graph, spec 7), Step 4 (Resolve, spec 8) and Step 6 (Measure, spec 10) for
-every panel. Step 5 (Recover, spec 9) is deferred; its orphan fallback (9.6)
+This runs Step 1 (Cleanup), Step 2 (Proposals), Step 3
+(Graph), Step 4 (Resolve) and Step 6 (Measure) for
+every panel. Step 5 (Recover) is deferred; its orphan fallback
 runs inside Step 6. Step-2 nodes are cached per panel and SAM is skipped when
 every consumed input is unchanged.
 
@@ -52,7 +52,7 @@ from . import proposals as proposals_mod
 from . import resolve as resolve_mod
 from . import verifier as verifier_mod
 
-# Steps deferred out of the MVP (spec 3, 9).
+# Deferred steps.
 _DEFERRED_STEPS = ("recover",)
 
 
@@ -210,7 +210,7 @@ def run_cleanup_stage(
         resolved_device = None
         checkpoint = None
 
-    reader = cleanup_mod.get_reader()  # created once per process (spec 5.2)
+    reader = cleanup_mod.get_reader()  # created once per process
 
     # The model is loaded on the first cache miss, not at process startup. A
     # completely cached run therefore never allocates the model or reads weights.
@@ -438,7 +438,7 @@ def run_cleanup_stage(
                     result.cal_source, cfg,
                 )
                 measure_mod.write_outputs(measured, measure_dir, panel_id)
-                # The full trace (every node, after the 9.6 fallback) is a review output.
+                # The full trace (every node, after the orphan fallback) is a review output.
                 measure_mod.nodes_table(measured.nodes).to_parquet(
                     os.path.join(resolve_dir, f"{panel_id}__nodes.parquet"), index=False
                 )
@@ -548,7 +548,7 @@ def main(argv=None):
     print(
         f"[lnpsam] Done: {os.path.join(args.out, 'particles_all.csv')}, "
         f"{os.path.join(args.out, 'panels_all.csv')}. Deferred step: "
-        f"{', '.join(_DEFERRED_STEPS)} (spec 9; orphan fallback applied in Step 6)."
+        f"{', '.join(_DEFERRED_STEPS)} (orphan fallback applied in Step 6)."
     )
 
 

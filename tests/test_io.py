@@ -1,4 +1,4 @@
-"""Tests for lnpsam.io (spec 4.4, 11)."""
+"""Tests for lnpsam.io."""
 
 import numpy as np
 from skimage.draw import disk
@@ -14,7 +14,7 @@ def _disk_mask(shape, center, radius):
 
 
 def test_rle_round_trip_overlapping_masks():
-    """Spec 11: RLE round trip with overlapping masks returns identical masks."""
+    """RLE round trip with overlapping masks returns identical masks."""
     shape = (60, 60)
     a = _disk_mask(shape, (30, 25), 15)
     b = _disk_mask(shape, (30, 35), 15)

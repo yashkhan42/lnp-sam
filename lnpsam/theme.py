@@ -1,4 +1,4 @@
-"""Small, native-widget dark theme for the desktop app (app spec §12)."""
+"""Small, native-widget dark theme for the desktop app."""
 
 from pathlib import Path
 
@@ -67,7 +67,7 @@ def apply_theme(app: QApplication) -> None:
         QPushButton:disabled, QPushButton[primary="true"]:disabled {
             background: #222226; color: #777780; border: 1px solid #44444B;
         }
-        /* Run/Cancel: 26 content + 12 padding + 2 border = 40 px (spec §12.4).
+        /* Run/Cancel: 26 content + 12 padding + 2 border = 40 px.
            The 2 px focus border takes 1 px of padding so the height stays fixed. */
         QPushButton#runButton { min-height: 26px; }
         QPushButton#runButton:focus { padding: 5px 11px; }

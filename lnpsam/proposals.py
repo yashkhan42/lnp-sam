@@ -1,9 +1,9 @@
-"""Step 2: permissive SAM proposals and node features (spec 6).
+"""Step 2: permissive SAM proposals and node features.
 
 The SAM dependency is imported lazily so the deterministic post-processing can
 be tested without a checkpoint or GPU. Masks are generated in the cropped
 Step-1 coordinate frame, then expanded to full-panel coordinates before RLEs or
-features are produced (spec 4.4).
+features are produced.
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ def select_device(requested="auto", torch_module=None):
 
 
 def load_sam_model(checkpoint, device, expected_sha256):
-    """Verify and load the spec-mandated SAM ViT-B checkpoint on ``device``."""
+    """Verify and load the configured SAM ViT-B checkpoint on ``device``."""
     checkpoint = os.path.abspath(os.path.expanduser(os.fspath(checkpoint)))
     if not os.path.isfile(checkpoint):
         raise FileNotFoundError(
@@ -120,7 +120,7 @@ def load_sam_model(checkpoint, device, expected_sha256):
         from segment_anything import sam_model_registry
     except ImportError as exc:  # pragma: no cover - installation is environment-specific
         raise ImportError(
-            "Step 2 requires segment-anything; install it as described in spec 4.1"
+            "Step 2 requires segment-anything; install it with: pip install -r requirements.txt"
         ) from exc
 
     sam = sam_model_registry["vit_b"](checkpoint=checkpoint)
@@ -130,7 +130,7 @@ def load_sam_model(checkpoint, device, expected_sha256):
 
 
 def make_mask_generator(sam, sam_config, generator_cls=None):
-    """Build the automatic mask generator exactly as specified in section 6.1.
+    """Build the automatic mask generator from the ``sam`` settings.
 
     ``generator_cls`` is injectable for unit tests. In production it defaults
     to :class:`segment_anything.SamAutomaticMaskGenerator`.
@@ -140,7 +140,7 @@ def make_mask_generator(sam, sam_config, generator_cls=None):
             from segment_anything import SamAutomaticMaskGenerator
         except ImportError as exc:  # pragma: no cover - depends on optional SAM install
             raise ImportError(
-                "Step 2 requires segment-anything; install it as described in spec 4.1"
+                "Step 2 requires segment-anything; install it with: pip install -r requirements.txt"
             ) from exc
         generator_cls = SamAutomaticMaskGenerator
 
@@ -192,7 +192,7 @@ def _offset_points(point_coords, crop_offset):
 
 
 def _split_annotations(annotations, full_shape, crop_offset, min_piece_px):
-    """Split SAM masks into 8-connected pieces (spec 6.2.1).
+    """Split SAM masks into 8-connected pieces.
 
     The largest surviving piece retains the raw SAM annotation index as its
     ``node_id``. Additional pieces receive monotonically increasing integer IDs
@@ -245,7 +245,7 @@ def _split_annotations(annotations, full_shape, crop_offset, min_piece_px):
 
 
 def _hole_count(mask, filled):
-    """Count hole components of at least four pixels (spec 6.2.2)."""
+    """Count hole components of at least four pixels."""
     holes = np.logical_and(filled, ~mask)
     labels, count = ndimage.label(holes, structure=_EIGHT_CONNECTED)
     if count == 0:
@@ -255,7 +255,7 @@ def _hole_count(mask, filled):
 
 
 def _edge_hits(filled, content_box):
-    """Return which content edges have mask pixels within one pixel (spec 6.3)."""
+    """Return which content edges have mask pixels within one pixel."""
     x0, y0, x1, y1 = (int(value) for value in content_box)
     if x1 <= x0 or y1 <= y0:
         raise ValueError(f"invalid content_box: {content_box}")
@@ -268,7 +268,7 @@ def _edge_hits(filled, content_box):
 
 
 def _node_features(node, gray, gradient, gradient_scale, content_box):
-    """Compute the section 6.3 features on a node's filled mask."""
+    """Compute the node features on its filled mask."""
     filled = node["filled"]
     area = int(filled.sum())
     rows, cols = np.nonzero(filled)
@@ -325,7 +325,7 @@ def postprocess_proposals(
     crop_offset,
     sam_config,
 ):
-    """Apply all and only the pre-Step-4 removals in spec section 6.2.
+    """Apply all and only the removals that happen before Step 4.
 
     Parameters are full-panel arrays except each SAM annotation's cropped
     ``segmentation``. Returned node masks, RLEs, points, centroids and boxes are
@@ -376,7 +376,7 @@ def postprocess_proposals(
         candidates.append(node)
 
     # Exact duplicates are identical *filled* masks. Keep the node with the
-    # highest section 6.3 quality; stable input order resolves an exact tie.
+    # highest quality; stable input order resolves an exact tie.
     unique_by_filled_rle = {}
     for node in candidates:
         key = node["filled_rle"]
@@ -743,7 +743,7 @@ def run_proposals_cached(
 
 
 def run_proposals(gray, cleanup_result, cfg, sam=None, mask_generator=None):
-    """Run section 6.1 SAM generation and section 6.2-6.3 post-processing.
+    """Run SAM mask generation and the Step-2 post-processing.
 
     Pass either a loaded ViT-B ``sam`` model or an already-created
     ``mask_generator``. The latter supports deterministic tests and callers

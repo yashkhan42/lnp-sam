@@ -1,4 +1,4 @@
-"""Step 1: Cleanup (spec 5).
+"""Step 1: Cleanup.
 
 Remove figure furniture (margins, text, scale bars, label boxes) and read the
 scale, producing the cropped, inpainted image that SAM will see.
@@ -20,17 +20,17 @@ import numpy as np
 from skimage import measure
 
 # --------------------------------------------------------------------------- #
-# Calibration text normalisation / parsing (spec 5.5)
+# Calibration text normalisation / parsing
 # --------------------------------------------------------------------------- #
 # Confusable -> digit map, applied only inside runs that contain a real digit.
 _CONFUSABLE_MAP = str.maketrans({"O": "0", "l": "1", "I": "1", ",": "."})
 _NUM_RUN_RE = re.compile(r"[0-9OlI.,]+|[^0-9OlI.,]+")
-# Scale label regex (case-insensitive), spec 5.5 step 2.
+# Scale label regex (case-insensitive).
 _SCALE_RE = re.compile(r"^(\d+(?:\.\d+)?)(nm|um|µm|μm|jm|pm)$", re.IGNORECASE)
 # Units -> nm. OCR usually misreads µm as pm, so pm is treated as 1000 too.
 _UNIT_TO_NM = {"nm": 1.0, "um": 1000.0, "µm": 1000.0, "μm": 1000.0, "jm": 1000.0, "pm": 1000.0}
 
-# Lazy per-process easyocr reader (spec 5.2: create the reader once per process).
+# Lazy per-process easyocr reader.
 _READER = None
 
 
@@ -65,7 +65,7 @@ class CleanupResult:
 
 
 # --------------------------------------------------------------------------- #
-# 5.1 Content box
+# Content box
 # --------------------------------------------------------------------------- #
 def _is_margin(line, std_max, white, black):
     m = float(line.mean())
@@ -74,7 +74,7 @@ def _is_margin(line, std_max, white, black):
 
 
 def content_box(gray, cc):
-    """Spec 5.1: scan each side inward (<= ``margin_scan_max_frac`` of the dim);
+    """Scan each side inward (<= ``margin_scan_max_frac`` of the dim);
     a line is margin if ``std < margin_std_max`` and (``mean > margin_white`` or
     ``mean < margin_black``). Returns ``(x0, y0, x1, y1)`` end-exclusive."""
     H, W = gray.shape
@@ -104,10 +104,10 @@ def content_box(gray, cc):
 
 
 # --------------------------------------------------------------------------- #
-# 5.5 helpers: text normalisation
+# Helpers: text normalisation
 # --------------------------------------------------------------------------- #
 def normalize_scale_text(text):
-    """Spec 5.5 step 1: strip spaces; inside digit runs map O->0, l->1, I->1, ,->."."""
+    """Strip spaces; inside digit runs map O->0, l->1, I->1, ,->."."""
     t = text.replace(" ", "")
     out = []
     for run in _NUM_RUN_RE.findall(t):
@@ -118,7 +118,7 @@ def normalize_scale_text(text):
 
 
 def parse_scale_label(text):
-    """Return ``value_nm`` if ``text`` matches the scale regex, else ``None`` (spec 5.5)."""
+    """Return ``value_nm`` if ``text`` matches the scale regex, else ``None``."""
     norm = normalize_scale_text(text)
     m = _SCALE_RE.match(norm)
     if not m:
@@ -129,10 +129,10 @@ def parse_scale_label(text):
 
 
 # --------------------------------------------------------------------------- #
-# 5.2 Text (OCR)
+# Text (OCR)
 # --------------------------------------------------------------------------- #
 def detect_text(gray, cc, reader):
-    """Spec 5.2: OCR the upscaled panel; return boxes in full-panel coords.
+    """OCR the upscaled panel; return boxes in full-panel coords.
 
     Each entry: ``{text, text_norm, conf, box (x0,y0,x1,y1), height, keep}`` where
     ``keep`` marks boxes eligible for text exclusion (conf and height filters).
@@ -189,7 +189,7 @@ def _add_box_dilated(excl, box, d, H, W):
 
 
 # --------------------------------------------------------------------------- #
-# 5.3 Scale bar
+# Scale bar
 # --------------------------------------------------------------------------- #
 def _longest_run(row_bool):
     """Longest run of True in a 1-D bool array; returns ``(length, start, end)``
@@ -218,7 +218,7 @@ def _span_overlap_frac(a, b):
 
 
 def detect_bars(gray, cc):
-    """Spec 5.3: detect drawn scale bars in either polarity. Returns bar dicts
+    """Detect drawn scale bars in either polarity. Returns bar dicts
     with ``y0,y1,x0,x1`` (full-panel, end-exclusive), ``L_px`` and ``polarity``."""
     H, W = gray.shape
     min_len = cc["bar_min_len_frac"] * W
@@ -300,7 +300,7 @@ def detect_bars(gray, cc):
 
 
 def _rasterize_bar(bar, excl, H, W, dilate=3):
-    """Mark a bar's run pixels in ``excl``, dilated by ``dilate`` px (spec 5.3 step 4)."""
+    """Mark a bar's run pixels in ``excl``, dilated by ``dilate`` px."""
     tmp = np.zeros((H, W), dtype=np.uint8)
     for r, (s, e) in zip(bar["rows"], bar["spans"]):
         tmp[r, s:e] = 1
@@ -311,7 +311,7 @@ def _rasterize_bar(bar, excl, H, W, dilate=3):
 
 
 # --------------------------------------------------------------------------- #
-# 5.4 Label boxes
+# Label boxes
 # --------------------------------------------------------------------------- #
 def _box_center(box):
     x0, y0, x1, y1 = box
@@ -319,7 +319,7 @@ def _box_center(box):
 
 
 def detect_label_boxes(gray, cc, ocr_boxes):
-    """Spec 5.4: filled bright/dark rectangles that contain an OCR box."""
+    """Filled bright/dark rectangles that contain an OCR box."""
     H, W = gray.shape
     panel_area = H * W
     fill_min = cc["annot_box_fill_min"]
@@ -347,12 +347,12 @@ def detect_label_boxes(gray, cc, ocr_boxes):
 
 
 # --------------------------------------------------------------------------- #
-# A2 (amendment): OCR-anchored annotation boxes
+# OCR-anchored annotation boxes
 # --------------------------------------------------------------------------- #
 def detect_annotation_boxes(gray, cc, ocr_boxes):
-    """A2: exclude burned-in label/annotation patches anchored on OCR text.
+    """Exclude burned-in label/annotation patches anchored on OCR text.
 
-    §5.4's isolated-rectangle test fails when a label box is 8-connected to
+    The isolated-rectangle label-box test fails when a box is 8-connected to
     adjacent particles (e.g. the black "C" box touching dark spheres). Here, for
     each OCR box that sits on a locally pure bright/dark patch, we region-grow the
     patch inside a bounded window and exclude it, so connectivity to particles
@@ -412,11 +412,11 @@ def detect_annotation_boxes(gray, cc, ocr_boxes):
 
 
 # --------------------------------------------------------------------------- #
-# A6 (amendment): OCR-independent geometric label boxes
+# OCR-independent geometric label boxes
 # --------------------------------------------------------------------------- #
 def detect_geometric_label_boxes(gray, cc):
-    """A6: filled pure bright/dark rectangles near an image edge, detected without
-    OCR. §5.4 and A2 both need an OCR box to anchor a label box; when the panel
+    """Filled pure bright/dark rectangles near an image edge, detected without
+    OCR. The other two label-box detectors need an OCR box as an anchor; when the panel
     letter's OCR confidence falls below ``ocr_conf_min`` the box leaks as a flat
     block SAM would segment (e.g. wang2019 panel02's white "c" box). This catches
     it by shape: a solid rectangle (fill ≥ ``annot_box_fill_min``) of bounded area
@@ -448,12 +448,12 @@ def detect_geometric_label_boxes(gray, cc):
 
 
 # --------------------------------------------------------------------------- #
-# A3 (amendment): burned-in bars (pure, flat, edge-adjacent)
+# Burned-in bars (pure, flat, edge-adjacent)
 # --------------------------------------------------------------------------- #
 def detect_burned_in_bars(gray, cc):
-    """A3: detect burned-in scale bars/rules -- near-saturated (white or black),
+    """Detect burned-in scale bars/rules -- near-saturated (white or black),
     ultra-flat horizontal bars near an image edge, allowing greater thickness than
-    §5.3. Distinguishes drawn furniture from imaged particle rims (mid-grey,
+    :func:`detect_bars`. Distinguishes drawn furniture from imaged particle rims (mid-grey,
     textured, interior). Returns bar dicts (same shape as :func:`detect_bars`)."""
     H, W = gray.shape
     min_len = cc.get("burn_bar_min_len_frac", 0.03) * W
@@ -534,7 +534,7 @@ def detect_burned_in_bars(gray, cc):
 
 
 # --------------------------------------------------------------------------- #
-# 5.5 Calibration
+# Calibration
 # --------------------------------------------------------------------------- #
 def scale_text_candidates(ocr_boxes, conf_min):
     """Scale-label candidates: single OCR boxes plus same-line merged pairs.
@@ -634,7 +634,7 @@ def _thin_bars_near_labels(gray, cc, ocr_boxes):
 
 
 def calibration_bars(gray, cc, bars, ocr_boxes):
-    """Bars that calibration may pair with a scale label (v5 calibration amendment).
+    """Bars that calibration may pair with a scale label (v5 calibration change).
 
     ``bar_edge_contrast``: keep only bars that contrast with the rows above and below
     (drops bright background strips). ``cal_thin_bars``: add thin bars found in the
@@ -692,12 +692,12 @@ def databar_rows(gray, cc, cal_bar):
 
 
 def calibrate(ocr_boxes, bars, cc, manifest_nm_per_px=None):
-    """Spec 5.5: pair a scale label with a bar and derive ``nm_per_px``.
+    """Pair a scale label with a bar and derive ``nm_per_px``.
 
     Priority: manifest override > auto > missing. Returns
     ``(nm_per_px, cal_source, L_px, value_nm, scale_text, cal_bar, scale_box)``
     where ``cal_bar`` is the paired bar dict and ``scale_box`` is the label's
-    (possibly merged) box; both are excluded in 5.6. A single-box match is
+    (possibly merged) box; both are excluded from the SAM input. A single-box match is
     preferred over a merged one when both are valid.
     """
     lo, hi = cc["nm_per_px_range"]
@@ -756,10 +756,10 @@ def calibrate(ocr_boxes, bars, cc, manifest_nm_per_px=None):
 
 
 # --------------------------------------------------------------------------- #
-# 5.6 SAM input
+# SAM input
 # --------------------------------------------------------------------------- #
 def build_sam_input(rgb_u8, content_box_xyxy, exclusion, cc):
-    """Spec 5.6 + A1: crop to the content box and fill excluded pixels.
+    """Crop to the content box and fill excluded pixels.
 
     ``fill_method='telea'`` reproduces the original per-channel TELEA inpaint.
     ``fill_method='texture'`` (default) inpaints for a locally correct mean, then
@@ -782,7 +782,7 @@ def build_sam_input(rgb_u8, content_box_xyxy, exclusion, cc):
     if cc.get("fill_method", "texture") == "telea":
         return base, (x0, y0)
 
-    # A1: estimate background-noise sigma (robust) from the un-excluded crop.
+    # Estimate background-noise sigma (robust) from the un-excluded crop.
     gray_crop = (
         0.299 * crop[:, :, 0] + 0.587 * crop[:, :, 1] + 0.114 * crop[:, :, 2]
     ).astype(np.float32) / 255.0
@@ -806,7 +806,7 @@ def build_sam_input(rgb_u8, content_box_xyxy, exclusion, cc):
 # Orchestration
 # --------------------------------------------------------------------------- #
 def run_cleanup(gray, rgb_u8, modality, cfg, reader=None, manifest_nm_per_px=None):
-    """Run the full Step-1 cleanup (spec 5) and return a :class:`CleanupResult`.
+    """Run the full Step-1 cleanup and return a :class:`CleanupResult`.
 
     ``modality`` is carried for downstream steps; it is unused in cleanup itself.
     ``reader`` is an easyocr reader; if ``None`` a process-wide one is created.
@@ -820,30 +820,30 @@ def run_cleanup(gray, rgb_u8, modality, cfg, reader=None, manifest_nm_per_px=Non
 
     exclusion = np.zeros((H, W), dtype=bool)
 
-    # 5.2 Text
+    # Text
     ocr_boxes = detect_text(gray, cc, reader)
     for b in ocr_boxes:
         if b["keep"]:
             d = max(2, cc["text_dilate_frac"] * b["height"])
             _add_box_dilated(exclusion, b["box"], d, H, W)
 
-    # 5.3 Scale bars: the calibration detector, plus A3 burned-in furniture bars.
+    # Scale bars: the calibration detector, plus burned-in furniture bars.
     bars = detect_bars(gray, cc)
     burned_bars = detect_burned_in_bars(gray, cc)
 
-    # 5.5 Calibration (before bar exclusion: it names the bar to exclude).
+    # Calibration (before bar exclusion: it names the bar to exclude).
     nm_per_px, cal_source, L_px, value_nm, scale_text, cal_bar, scale_box = calibrate(
         ocr_boxes, calibration_bars(gray, cc, bars, ocr_boxes), cc, manifest_nm_per_px
     )
     # Exclude the (possibly merged) scale-label box so the whole label is removed
     # even when EasyOCR split it into separate word boxes (some of which may fail
-    # the 5.2 keep filter).
+    # the OCR keep filter).
     if scale_box is not None:
         d = max(2, cc["text_dilate_frac"] * (scale_box[3] - scale_box[1]))
         _add_box_dilated(exclusion, scale_box, d, H, W)
 
-    # A3: only furniture bars enter the exclusion (burned-in + the calibration
-    # bar), so imaged particle rims are not masked. 'all' restores §5.3 step 4.
+    # Only furniture bars enter the exclusion (burned-in + the calibration
+    # bar), so imaged particle rims are not masked. 'all' excludes every detected bar.
     if cc.get("bar_exclude_scope", "furniture") == "all":
         exclude_bars = list(bars)
     else:
@@ -858,14 +858,14 @@ def run_cleanup(gray, rgb_u8, modality, cfg, reader=None, manifest_nm_per_px=Non
         if rows is not None:
             exclusion[rows[0]:rows[1], :] = True
 
-    # 5.4 Label boxes (original) + A2 OCR-anchored annotation boxes.
+    # Label boxes, plus OCR-anchored annotation boxes.
     label_boxes = detect_label_boxes(gray, cc, ocr_boxes)
     for lb in label_boxes:
         _add_box_dilated(exclusion, lb, 2, H, W)
     annotation_boxes = detect_annotation_boxes(gray, cc, ocr_boxes)
     for ab in annotation_boxes:
         _add_box_dilated(exclusion, ab, cc.get("annot_dilate_px", 2), H, W)
-    # A6: OCR-independent geometric label boxes (catches boxes OCR failed to read).
+    # OCR-independent geometric label boxes (catches boxes OCR failed to read).
     if cc.get("geom_label_boxes", True):
         geom_boxes = detect_geometric_label_boxes(gray, cc)
         for gb in geom_boxes:
@@ -874,7 +874,7 @@ def run_cleanup(gray, rgb_u8, modality, cfg, reader=None, manifest_nm_per_px=Non
         geom_boxes = []
     annotation_boxes = list(annotation_boxes) + list(geom_boxes)
 
-    # 5.6 SAM input (A1 texture fill)
+    # SAM input (texture fill)
     sam_image, crop_offset = build_sam_input(rgb_u8, cbox, exclusion, cc)
 
     content_mask = np.zeros((H, W), dtype=bool)

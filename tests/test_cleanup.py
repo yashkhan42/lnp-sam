@@ -1,4 +1,4 @@
-"""Tests for lnpsam.cleanup (spec 5, 11)."""
+"""Tests for lnpsam.cleanup."""
 
 import cv2
 import numpy as np
@@ -12,10 +12,10 @@ CC = CFG["cleanup"]
 
 
 # --------------------------------------------------------------------------- #
-# 5.1 content box
+# Content box
 # --------------------------------------------------------------------------- #
 def test_content_box_white_margins():
-    """Spec 11: 10 px white margins -> content_box within 1 px."""
+    """10 px white margins -> content_box within 1 px."""
     H = W = 100
     gray = np.full((H, W), 1.0, np.float32)  # white
     gray[10:90, 10:90] = 0.5  # content: mid-gray block
@@ -34,7 +34,7 @@ def test_content_box_no_margin():
 
 
 # --------------------------------------------------------------------------- #
-# 5.3 scale bar (no OCR)
+# Scale bar (no OCR)
 # --------------------------------------------------------------------------- #
 def test_detect_bar_length():
     """A drawn dark 60 px bar is detected with L_px ~ 60."""
@@ -71,7 +71,7 @@ def test_bar_min_thick_rejects_thin_streak():
 
 
 # --------------------------------------------------------------------------- #
-# 5.5 text normalisation / scale parsing (no OCR)
+# Text normalisation / scale parsing (no OCR)
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize(
     "raw,expected",
@@ -95,7 +95,7 @@ def test_parse_scale_label_rejects_nonscale():
 
 
 # --------------------------------------------------------------------------- #
-# 5.5 manual calibration override (no OCR)
+# Manual calibration override (no OCR)
 # --------------------------------------------------------------------------- #
 def test_manual_calibration_override():
     nm, src, L, val, txt, bar, box = cl.calibrate([], [], CC, manifest_nm_per_px=2.5)
@@ -108,7 +108,7 @@ def test_missing_calibration():
 
 
 # --------------------------------------------------------------------------- #
-# 5.5 calibration is robust to how EasyOCR groups words (no OCR call)
+# Calibration is robust to how EasyOCR groups words (no OCR call)
 # --------------------------------------------------------------------------- #
 def _ocr_box(text, box, conf=0.9):
     x0, y0, x1, y1 = box
@@ -169,7 +169,7 @@ def test_calibrate_prefers_single_box_when_both_valid():
 
 
 # --------------------------------------------------------------------------- #
-# 5.2 + 5.3 + 5.5 full calibration (needs easyocr)
+# OCR + scale bar + calibration, end to end (needs easyocr)
 # --------------------------------------------------------------------------- #
 def _reader_or_skip():
     try:
@@ -179,7 +179,7 @@ def _reader_or_skip():
 
 
 def test_scale_bar_and_text_calibration():
-    """Spec 11: drawn 60 px bar + "200 nm" -> nm_per_px within 2% of 3.33;
+    """Drawn 60 px bar + "200 nm" -> nm_per_px within 2% of 3.33;
     bar and text land inside the exclusion mask."""
     reader = _reader_or_skip()
 
@@ -210,7 +210,7 @@ def test_scale_bar_and_text_calibration():
 
 
 # --------------------------------------------------------------------------- #
-# v5 calibration amendment: thin scale bars in a white info bar (Zeiss layout)
+# v5 calibration change: thin scale bars in a white info bar (Zeiss layout)
 # --------------------------------------------------------------------------- #
 def _zeiss_panel():
     """A Zeiss-style frame: image area, then a white info bar holding '200 nm' over a 2 px
@@ -233,7 +233,7 @@ def _zeiss_panel():
 
 def test_white_info_bar_strip_is_not_a_calibration_bar():
     gray, boxes = _zeiss_panel()
-    # 5.3 misses the 2 px bar (bar_min_thick) and, on a real Zeiss frame, finds white strips of
+    # The plain bar detector misses the 2 px bar (bar_min_thick) and, on a real Zeiss frame, finds white strips of
     # the info bar between text lines; this one is the strip right under the label (449 px).
     strip = {"polarity": "bright", "y0": 698, "y1": 705, "x0": 3, "x1": 452, "x_center": 227.5, "L_px": 449.0,
              "longest": 449, "rows": list(range(698, 705)), "spans": [(3, 452)] * 7}

@@ -1,4 +1,4 @@
-"""Tests for Step 6 Measure and write (spec 10), on toy panels (spec 11)."""
+"""Tests for Step 6 Measure and write, on toy panels."""
 
 import math
 
@@ -27,7 +27,7 @@ def _row(measured, node_id):
 
 
 def test_hollow_particle_measured_in_px_and_nm():
-    """10.1: d, area, Feret, cavity, shell, hollow; nm = px x nm_per_px."""
+    """Particle table: d, area, Feret, cavity, shell, hollow; nm = px x nm_per_px."""
     outer, cav, dot = disk_mask((60, 60), 30), disk_mask((60, 60), 18), disk_mask((60, 60), 4)
     result, ids = build_panel([(outer, PARTICLE), (cav, CAVITY), (dot, PARTICLE)], [outer, cav, dot])
     nodes = by_id(result)
@@ -61,7 +61,7 @@ def test_uncalibrated_panel_leaves_nm_empty_and_uses_px():
 
 
 def test_truncated_and_exclusion_particles_are_out_of_stats():
-    """10.1: in_stats = not truncated and not touches_exclusion (and not POSSIBLE_CORE_ONLY)."""
+    """Particle table: in_stats = not truncated and not touches_exclusion (and not POSSIBLE_CORE_ONLY)."""
     edge, pore = disk_mask((60, 10), 30), disk_mask((60, 18), 8)
     result, ids = build_panel([(edge, PARTICLE), (pore, CAVITY)], [edge, pore])
     seed_ids = [n["node_id"] for n in result.nodes if n["role"] == "particle" and n["node_id"] != ids[0]]
@@ -75,7 +75,7 @@ def test_truncated_and_exclusion_particles_are_out_of_stats():
 
 
 def test_unrecovered_orphans_fall_back():
-    """9.6 (run in Step 6 while Step 5 is deferred)."""
+    """Orphan fallback (run in Step 6 while Step 5 is deferred)."""
     outer, cav = disk_mask((60, 60), 30), disk_mask((60, 60), 18)
     result, ids = build_panel([(outer, PARTICLE), (cav, CAVITY)], [cav])
     assert by_id(result)[ids[0]]["role"] == "orphan"
@@ -94,7 +94,7 @@ def test_unrecovered_orphans_fall_back():
 
 
 def test_stats_twice_and_aggregate_report():
-    """10.2: stats over in_stats particles, all and without aggregate members."""
+    """Panel summary: stats over in_stats particles, all and without aggregate members."""
     centers = [(50, 50), (50, 85), (50, 120), (85, 67), (85, 102)]
     members = [disk_mask(c, 16) for c in centers]
     blob = np.logical_or.reduce([disk_mask(c, 19) for c in centers])
@@ -138,7 +138,7 @@ def test_size_stats_ignores_missing_values():
 
 
 def test_nodes_table_round_trips_through_parquet(tmp_path):
-    """10.3: every node, with RLEs, features, role, rule_id, parent and flags."""
+    """Node table: every node, with RLEs, features, role, rule_id, parent and flags."""
     outer, cav, dot = disk_mask((60, 60), 30), disk_mask((60, 60), 18), disk_mask((60, 60), 4)
     shifted = np.roll(outer, 1, axis=1)  # a duplicate
     result, ids = build_panel([(outer, PARTICLE), (cav, CAVITY), (dot, PARTICLE)], [outer, cav, dot, shifted])
@@ -166,7 +166,7 @@ def _aggregate_panel():
 
 
 def test_final_mask_files_hold_only_reported_masks(tmp_path):
-    """10.3 (v3): particles.tif = particles.csv rows in order; aggregates.tif = the aggregates."""
+    """Mask files (v3): particles.tif = particles.csv rows in order; aggregates.tif = the aggregates."""
     result, ids = _aggregate_panel()
     m = _measure(result)
     measure.write_outputs(m, str(tmp_path), "toy")
@@ -181,7 +181,7 @@ def test_final_mask_files_hold_only_reported_masks(tmp_path):
 
 @pytest.mark.parametrize("n", [1, 3, 4])
 def test_mask_stack_writes_one_grayscale_page_per_mask(tmp_path, n):
-    """10.3: page k = mask k. N = 3 or 4 must not be written as one RGB(A) page."""
+    """Mask files: page k = mask k. N = 3 or 4 must not be written as one RGB(A) page."""
     items = [{"id": 10 + k, "mask": disk_mask((30, 20 + 10 * k), 6)} for k in range(n)]
     path = tmp_path / "toy__particles.tif"
     measure.write_mask_stack(path, items, "particle")

@@ -1,6 +1,6 @@
 """I/O helpers: config, manifest, image loading, and COCO-RLE mask helpers.
 
-Conventions (spec 4.4):
+Conventions:
   - Image: ``gray`` is float32 in [0, 1] (0.299R + 0.587G + 0.114B; 16-bit / 65535;
     alpha composited on white). ``rgb_u8`` is uint8 RGB for SAM (gray replicated if needed).
   - Coordinates: arrays ``[row, col]``; points ``(x, y)``; boxes ``(x0, y0, x1, y1)``
@@ -21,7 +21,7 @@ from PIL import Image
 from pycocotools import mask as mask_utils
 from scipy import ndimage
 
-# Manifest columns (spec 4.3). ``nm_per_px`` is optional.
+# Manifest columns. ``nm_per_px`` is optional.
 MANIFEST_REQUIRED = ("panel_id", "paper_id", "image_path", "modality")
 VALID_MODALITIES = ("TEM", "SEM")
 
@@ -33,18 +33,18 @@ _MODES_16BIT = ("I", "I;16", "I;16B", "I;16L", "I;16N")
 # Config / manifest
 # --------------------------------------------------------------------------- #
 def load_config(path):
-    """Load the YAML config (spec 4.5) into a nested dict."""
+    """Load the YAML config into a nested dict."""
     with open(path, "r") as f:
         return yaml.safe_load(f)
 
 
 def paper_id_of(panel_id):
-    """``paper_id`` = the part of ``panel_id`` before the first ``__`` (spec 4.3)."""
+    """``paper_id`` = the part of ``panel_id`` before the first ``__``."""
     return str(panel_id).split("__", 1)[0]
 
 
 def load_manifest(path):
-    """Load and validate ``data/manifest.csv`` (spec 4.3).
+    """Load and validate ``data/manifest.csv``.
 
     Ensures required columns exist, modality is TEM/SEM, and an ``nm_per_px``
     column is present (NaN where absent).
@@ -68,7 +68,7 @@ def load_manifest(path):
 # Image loading
 # --------------------------------------------------------------------------- #
 def load_image(path):
-    """Load an image and return ``(gray, rgb_u8)`` per the spec 4.4 conventions.
+    """Load an image and return ``(gray, rgb_u8)`` per the conventions above.
 
     ``gray``  : float32 HxW in [0, 1], luma = 0.299R + 0.587G + 0.114B.
     ``rgb_u8``: uint8 HxWx3 RGB (gray replicated for single-channel sources).
@@ -102,7 +102,7 @@ def load_image(path):
 # Mask helpers
 # --------------------------------------------------------------------------- #
 def encode_rle(mask):
-    """Encode a 2-D boolean/int mask as a COCO-RLE JSON string (spec 4.4)."""
+    """Encode a 2-D boolean/int mask as a COCO-RLE JSON string."""
     m = np.asfortranarray(np.asarray(mask).astype(np.uint8))
     rle = mask_utils.encode(m)
     counts = rle["counts"]
@@ -123,5 +123,5 @@ def decode_rle(s):
 
 
 def fill_holes(mask):
-    """Filled mask (spec 4.4): ``scipy.ndimage.binary_fill_holes``."""
+    """Filled mask: ``scipy.ndimage.binary_fill_holes``."""
     return ndimage.binary_fill_holes(np.asarray(mask, dtype=bool))

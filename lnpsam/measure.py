@@ -1,17 +1,17 @@
-"""Step 6: Measure and write (spec 10).
+"""Step 6: Measure and write.
 
-Turns the Step-4 roles into the final outputs, which hold only what is reported
-(10.3, v3): one row per particle (``particles.csv``, 10.1), a per-panel summary
-(``panel.json``, 10.2), the particle and aggregate masks (``particles.tif``,
+Turns the Step-4 roles into the final outputs, which hold only what is reported:
+one row per particle (``particles.csv``), a per-panel summary
+(``panel.json``), the particle and aggregate masks (``particles.tif``,
 ``aggregates.tif``) and a clean overlay (:func:`lnpsam.overlay.overlay`).
 Cavities and cores are measured into ``particles.csv`` (``hollow``,
 ``cavity_d``, ``shell``, ``core_d``), not output as masks. The full trace of
 every node (``nodes.parquet``, :func:`nodes_table`) is a review output.
 
-Step 5 is deferred (spec 9, v3), so its last rule runs here first: an orphan
+Step 5 is deferred, so its last rule runs here first: an orphan
 that no step recovered keeps its mask but becomes ``unresolved`` (cavity
 subtype, flag ``ORPHAN_UNRECOVERED``) or a ``particle`` kept out of the stats
-(core subtype, flag ``POSSIBLE_CORE_ONLY``) (9.6).
+(core subtype, flag ``POSSIBLE_CORE_ONLY``).
 
 Morphology class (v7, ``measure.rod``): every particle gets ``morph`` =
 ``rod`` when its major/minor axis ratio (``aspect``) is at least
@@ -27,7 +27,7 @@ image edge, circularity below ``measure.irregular.circularity_max``) and
 ``morphology`` verdict for the whole image. ``morph`` is unchanged.
 
 Units: ``*_px`` columns are always filled; ``*_nm`` columns only when the panel
-is calibrated (5.5). Panel statistics use ``d_nm``, or ``d_px`` when
+is calibrated. Panel statistics use ``d_nm``, or ``d_px`` when
 uncalibrated (``stats_unit``).
 """
 
@@ -47,7 +47,7 @@ from .resolve import ROLES
 
 ORPHAN_FALLBACK_RULE = "ORPHAN-FALLBACK"
 
-# Spec 10.1 columns in spec order, then the v3 additions: pixel twins of the nm
+# Base columns, then the v3 additions: pixel twins of the nm
 # columns (most panels are uncalibrated until nm_per_px is measured) and n_spots.
 PARTICLE_COLUMNS = (
     "particle_id", "panel_id", "paper_id", "d_px", "d_nm", "feret_max_nm", "aspect",
@@ -68,9 +68,9 @@ _STAT_KEYS = ("n", "mean", "sd", "median", "d10", "d90")
 class MeasureResult:
     """Step-6 products for one panel.
 
-    ``nodes`` are the Step-4 nodes after the 9.6 orphan fallback, each with a
-    ``flags`` list. ``particles`` holds the 10.1 table and ``panel`` the 10.2
-    summary.
+    ``nodes`` are the Step-4 nodes after the orphan fallback, each with a
+    ``flags`` list. ``particles`` holds the particle table and ``panel`` the
+    panel summary.
     """
 
     nodes: list
@@ -79,10 +79,10 @@ class MeasureResult:
 
 
 # --------------------------------------------------------------------------- #
-# 9.6 fallback for orphans that were never recovered
+# Fallback for orphans that were never recovered
 # --------------------------------------------------------------------------- #
 def apply_orphan_fallback(nodes):
-    """Spec 9.6: cavity-type orphan -> ``unresolved``; core-type -> ``particle``.
+    """Cavity-type orphan -> ``unresolved``; core-type -> ``particle``.
 
     Both keep their masks and get a flag. A core-type orphan may be a whole
     particle or only its core, so it is counted but kept out of the stats.
@@ -102,7 +102,7 @@ def apply_orphan_fallback(nodes):
 
 
 # --------------------------------------------------------------------------- #
-# 10.1 Per particle
+# Per particle
 # --------------------------------------------------------------------------- #
 def _shape_measures(filled, bbox):
     """Max Feret diameter and major/minor axis ratio of a filled mask (px)."""
@@ -145,7 +145,7 @@ def morph_class(aspect, hollow, truncated, rod_cfg=None):
 
 
 def particle_rows(nodes, panel_id, paper_id, nm_per_px, rod_cfg=None, irregular_cfg=None):
-    """Spec 10.1: one row per ``particle`` node, with its cavity and core."""
+    """One row per ``particle`` node, with its cavity and core."""
     by_parent = {}
     for n in nodes:
         if n.get("role") in ("cavity", "core") and n.get("parent") is not None:
@@ -210,7 +210,7 @@ def particle_rows(nodes, panel_id, paper_id, nm_per_px, rod_cfg=None, irregular_
 
 
 # --------------------------------------------------------------------------- #
-# 10.2 Per panel
+# Per panel
 # --------------------------------------------------------------------------- #
 def size_stats(values, min_count):
     """Mean, sample SD, median, D10 and D90, or ``None`` below ``min_count``."""
@@ -252,7 +252,7 @@ def _aggregate_rows(nodes, particles, nm_per_px):
 
 def panel_summary(nodes, particles, resolve_panel, panel_id, paper_id, nm_per_px,
                   cal_source, min_count, cfg=None):
-    """Spec 10.2 summary. Stats are over ``in_stats`` particles, twice: all, and
+    """Summary. Stats are over ``in_stats`` particles, twice: all, and
     without aggregate members; each only if it has ``min_count`` particles.
     ``morphology`` is the v9 image-level verdict (cutoffs from ``cfg``)."""
     roles = {role: 0 for role in ROLES}
@@ -331,7 +331,7 @@ def panel_row(panel):
 
 
 # --------------------------------------------------------------------------- #
-# 10.3 nodes.parquet
+# nodes.parquet
 # --------------------------------------------------------------------------- #
 def _cell(value):
     if isinstance(value, np.generic):
@@ -342,9 +342,9 @@ def _cell(value):
 
 
 def nodes_table(nodes):
-    """Every node with its ids, RLEs, features and decisions (spec 10.3; a review output).
+    """Every node with its ids, RLEs, features and decisions.
 
-    Masks are stored only as COCO RLE (``rle``, ``filled_rle``; spec 4.4).
+    Masks are stored only as COCO RLE (``rle``, ``filled_rle``).
     ``rule_trace`` and ``flags`` are joined strings; other lists are JSON.
     """
     records = []
@@ -389,7 +389,7 @@ def final_masks(measured):
 
 def write_mask_stack(path, items, kind):
     """``(N, H, W)`` uint8 stack (255 = inside), page k = ``items[k]``; ids in the
-    TIFF description. Overlapping masks stay whole (spec 4.4).
+    TIFF description. Overlapping masks stay whole.
 
     ``photometric="minisblack"`` is required: without it tifffile reads a stack of
     3 or 4 masks as colour samples and writes one RGB page instead of N pages."""
@@ -411,7 +411,7 @@ def read_mask_stack(path):
 
 
 def write_outputs(measured, measure_dir, panel_id):
-    """Write the final per-panel files (10.1-10.3, v3).
+    """Write the final per-panel files.
 
     ``<panel_id>__particles.csv`` and ``__panel.json``; ``__particles.tif`` (one
     page per particle, in ``particles.csv`` order) and ``__aggregates.tif`` (one
@@ -433,7 +433,7 @@ def write_outputs(measured, measure_dir, panel_id):
 # Entry point
 # --------------------------------------------------------------------------- #
 def run_measure(resolve_result, panel_id, paper_id, nm_per_px, cal_source, cfg):
-    """Measure one resolved panel (spec 10). Returns a :class:`MeasureResult`.
+    """Measure one resolved panel. Returns a :class:`MeasureResult`.
 
     ``nm_per_px`` is ``None``/NaN when uncalibrated: ``*_nm`` columns stay
     empty and the stats use pixels.

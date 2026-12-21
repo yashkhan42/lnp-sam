@@ -3,7 +3,7 @@
 :func:`cleanup_overlay` renders Step 1, :func:`proposal_overlay` draws every
 surviving Step-2 mask for proposal review, :func:`resolve_overlay` draws every
 Step-4 role for review, and :func:`overlay` is the clean Step-6 output overlay
-(particles and aggregates only, spec 10.3 v3).
+(particles and aggregates only).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ def cleanup_overlay(rgb_u8, result):
     if img.ndim == 2:
         img = np.repeat(img[:, :, None], 3, axis=2)
 
-    # Exclusion mask, red at 30% (spec 10.3).
+    # Exclusion mask, red at 30%.
     excl = result.exclusion
     if excl.any():
         red = np.zeros_like(img)
@@ -86,7 +86,7 @@ def proposal_overlay(rgb_u8, nodes, panel_id, line_width=1):
     return img
 
 
-# Spec 10.3 colours (RGB) and line style. Roles not listed there get neutral
+# Colours (RGB) and line style. Roles not listed here get neutral
 # review colours. Orphans are dashed magenta (a cavity without its particle) so
 # they cannot be mistaken for cavities.
 _ROLE_STYLE = {
@@ -196,7 +196,7 @@ def _contours(mask, scale):
 
 
 def resolve_overlay(rgb_u8, nodes, exclusion, panel, label_ids=False, scale=1):
-    """Step-4 review overlay: filled-mask outlines coloured by role (spec 10.3).
+    """Step-4 review overlay: filled-mask outlines coloured by role.
 
     Particles green (truncated ones marked "T"), cavities magenta, orphans
     dashed magenta, spots yellow, gaps blue, specks gray, rejected red dashed,
@@ -234,7 +234,7 @@ def resolve_overlay(rgb_u8, nodes, exclusion, panel, label_ids=False, scale=1):
             else:
                 cv2.drawContours(img, contours, -1, color, width, lineType=cv2.LINE_8)
             # "T": truncated by the border; "E": touches removed furniture.
-            # Either keeps the particle out of the diameter stats (8.5, 10.1).
+            # Either keeps the particle out of the diameter stats.
             mark = "T" * bool(node.get("truncated")) + "E" * bool(node.get("touches_exclusion"))
             if role == "particle" and mark:
                 cy, cx = (v * scale for v in node["centroid"])
@@ -264,7 +264,7 @@ def distinct_colors(n):
 
 
 def overlay(rgb_u8, particles, aggregates, exclusion, panel, label_ids=False, scale=1):
-    """Final Step-6 overlay (spec 10.3, v3): only what Step 6 reports.
+    """Final Step-6 overlay: only what Step 6 reports.
 
     ``particles`` is a list of ``{"id", "mask", "in_stats"}`` (filled masks, in
     ``particles.csv`` order); ``aggregates`` a list of ``{"id", "mask"}``. Each

@@ -1,4 +1,4 @@
-"""Step 3: relation graph over filled proposal masks (spec 7)."""
+"""Step 3: relation graph over filled proposal masks."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ class GraphResult:
 
     ``nodes`` contains every input node, including duplicates. Graph fields are
     added to shallow copies so Step 2's cached nodes are not mutated. ``pairs``
-    contains the section 7.1 candidate pairs before duplicate removal, while
+    contains the bbox-sweep candidate pairs before duplicate removal, while
     ``representative_pairs`` contains the pairs allowed to continue through
     the rest of Step 3.
     """
@@ -145,7 +145,7 @@ def _bbox_distance(left_bbox, right_bbox):
 
 
 def _candidate_index_pairs(nodes, adjacent_px):
-    """Section 7.1 bbox sweep, sorted by x0."""
+    """Bbox sweep, sorted by x0."""
     order = sorted(
         range(len(nodes)),
         key=lambda index: (nodes[index]["bbox"][0], nodes[index]["node_id"]),
@@ -214,7 +214,7 @@ def _select_representatives(nodes, components):
     representative_indices = []
     duplicate_clusters = []
     for members in components:
-        # The spec's highest-quality choice is primary. Node ID only makes an
+        # The highest-quality mask is primary. Node ID only makes an
         # exactly tied result deterministic.
         representative = min(
             members,
@@ -318,7 +318,7 @@ def run_graph(nodes, cfg):
 
     Pixel proximity uses Euclidean distance between pixel centers for both the
     bbox sweep and exact mask adjacency. All overlap and containment metrics use
-    the filled masks, as required by sections 4.4 and 7.
+    the filled masks.
     """
     dup_iou, contain_frac, contain_area_ratio, adjacent_px = _graph_config(cfg)
     graph_nodes = _validate_nodes(nodes)
@@ -358,9 +358,9 @@ def run_graph(nodes, cfg):
 def add_virtual_nodes(graph_result, virtual_nodes, cfg):
     """v4: rebuild the Step-3 relations with ``virtual_nodes`` added as representatives.
 
-    Duplicate removal (7.2) is not rerun, so the SAM duplicates and
+    Duplicate removal is not rerun, so the SAM duplicates and
     representatives stay exactly as they were and a virtual node is never a
-    duplicate. Parents, adjacency and coverage (7.3-7.5) are recomputed over the
+    duplicate. Parents, adjacency and coverage are recomputed over the
     representatives plus the virtual nodes with the unchanged rules, so the SAM
     masks inside a virtual node become its children.
     """
