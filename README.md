@@ -1,5 +1,7 @@
 # LNP-SAM
 
+[![DOI](https://zenodo.org/badge/github/1505059499.svg)](https://doi.org/10.5281/zenodo.25517878)
+
 **Sizing and typing lignin nanoparticles in electron micrographs from nested Segment Anything masks.**
 
 LNP-SAM measures lignin nanoparticles (LNPs) in TEM and SEM images. The Segment Anything Model (SAM) often returns several overlapping masks for one ambiguous object: a particle, its cavity, a cluster it belongs to. Other pipelines discard this nesting as noise. LNP-SAM reads it as structure and assigns each mask a physical role with fixed rules that need no labeled training data. It reports per-particle sizes and shapes, classifies each particle as solid, hollow or rod-shaped, and gives an image-level morphology verdict.
